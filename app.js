@@ -20,7 +20,7 @@ let activeGroupId = playlists[0].id;
 let visibleChannels = [];
 let currentChannelUrl = "";
 let focusedPos = 0, isSidebarOpen = true, qualityMode = "auto";
-let hls = null, hideTimer = null;
+let hls = null, hideTimer = null, isTouching = false;
 
 const video = document.getElementById("videoPlayer");
 const sidebar = document.getElementById("sidebar");
@@ -363,7 +363,7 @@ async function syncGroups() {
   showOSD(0, "Selesai", "Daftar channel berhasil diperbarui");
 }
 
-// === 4. PEMUTAR VIDEO, FULLSCREEN & AUTO-HIDE 3 DETIK ===
+// === 4. PEMUTAR VIDEO, FULLSCREEN & AUTO-HIDE 3 DETIK SETELAH BERHENTI DIGESER ===
 function tryEnterFullscreen() {
   const el = document.documentElement;
   if (!document.fullscreenElement && el.requestFullscreen) {
@@ -429,14 +429,50 @@ video.addEventListener("click", () => {
   }
 });
 
+// Pantau semua sentuhan, geseran (scroll/swipe), dan perubahan bilah atas
+window.addEventListener("touchstart", () => {
+  isTouching = true;
+  showControls();
+}, { passive: true });
+
+window.addEventListener("touchmove", () => {
+  isTouching = true;
+  showControls();
+}, { passive: true });
+
+window.addEventListener("touchend", () => {
+  isTouching = false;
+  tryEnterFullscreen();
+  resetHideTimer();
+}, { passive: true });
+
+window.addEventListener("touchcancel", () => {
+  isTouching = false;
+  resetHideTimer();
+}, { passive: true });
+
+window.addEventListener("scroll", () => {
+  showControls();
+}, true);
+
+window.addEventListener("resize", () => {
+  showControls();
+});
+
+document.addEventListener("fullscreenchange", () => {
+  showControls();
+});
+
 channelListEl.addEventListener("touchmove", (e) => {
   e.stopPropagation();
-  resetHideTimer();
+  isTouching = true;
+  showControls();
 }, { passive: true });
 
 groupBar.addEventListener("touchmove", (e) => {
   e.stopPropagation();
-  resetHideTimer();
+  isTouching = true;
+  showControls();
 }, { passive: true });
 
 function showControls() {
@@ -446,10 +482,11 @@ function showControls() {
 }
 
 function hideControls() {
-  if (isAnyModalOpen() || document.activeElement === searchBox) return;
+  if (isTouching || isAnyModalOpen() || document.activeElement === searchBox) return;
   if (isSidebarOpen) closeSidebar(true);
   osdBanner.classList.add("hidden");
   floatingControls.classList.add("hidden");
+  tryEnterFullscreen();
 }
 
 function showOSD(idx, name, status) {
@@ -470,6 +507,7 @@ function isAnyModalOpen() {
 
 function resetHideTimer() {
   clearTimeout(hideTimer);
+  if (isTouching) return;
   hideTimer = setTimeout(hideControls, 3000);
 }
 
