@@ -10,86 +10,171 @@ if (!playlists.length) {
       name: "Demo",
       url: "",
       channels: [
-        { name: "Test Stream HD", group: "Demo", url: "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8", referer: "", userAgent: "" }
+        { name: "Test Stream HD", group: "DEMO TV", logo: "", url: "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8", referer: "", userAgent: "" }
       ]
     }
   ];
 }
 
-let activeGroupId = playlists[0].id;
+let favorites = [];
+try {
+  favorites = JSON.parse(localStorage.getItem("my_tv_favs_v1")) || [];
+} catch (e) {}
+
+let activeGroupId = "all";
 let visibleChannels = [];
 let currentChannelUrl = "";
-let focusedPos = 0, isSidebarOpen = true, qualityMode = "auto";
-let hls = null, hideTimer = null, isTouching = false;
+let focusedPos = 0;
+let hls = null, hideTimer = null, isTouching = false, isScreenLocked = false;
 
 const video = document.getElementById("videoPlayer");
-const sidebar = document.getElementById("sidebar");
-const groupBar = document.getElementById("groupBar");
+const playerSection = document.getElementById("playerSection");
+const playerHeaderOverlay = document.getElementById("playerHeaderOverlay");
+const playerControls = document.getElementById("playerControls");
+const groupSelect = document.getElementById("groupSelect");
 const channelListEl = document.getElementById("channelList");
 const searchBox = document.getElementById("searchBox");
-const floatingControls = document.getElementById("floatingControls");
-const osdBanner = document.getElementById("osdBanner");
 
-// === 1. LIVE EDITOR LAYOUT ===
-const defaultLayout = {
-  sidebarPos: "sidebar-left",
-  sidebarWidth: "310",
-  osdPos: "osd-top-right",
+// === 1. EDITOR WARNA BACKGROUND & TEMA ===
+const defaultTheme = {
+  bgMain: "#062411",
+  bgCard: "#113b20",
+  accent: "#34d399",
   videoFit: "contain",
-  accentColor: "#e11d48"
+  ticker: "Selamat datang di TV NZMA • Ketuk ikon 🎨 atau ⚙️ untuk mengganti warna background tampilan sesuai seleramu."
 };
 
-function applyLayout(cfg) {
-  document.body.className = `${cfg.sidebarPos} ${cfg.osdPos}`;
-  document.documentElement.style.setProperty("--lebar-sidebar", cfg.sidebarWidth + "px");
-  document.documentElement.style.setProperty("--rasio-video", cfg.videoFit);
-  document.documentElement.style.setProperty("--warna-aksen", cfg.accentColor);
+const themePresets = {
+  green:  { bgMain: "#062411", bgCard: "#113b20", accent: "#34d399" },
+  amoled: { bgMain: "#09090b", bgCard: "#18181b", accent: "#e11d48" },
+  blue:   { bgMain: "#08162b", bgCard: "#102749", accent: "#38bdf8" },
+  red:    { bgMain: "#260812", bgCard: "#3f1120", accent: "#fb7185" },
+  purple: { bgMain: "#190a2e", bgCard: "#2b134d", accent: "#c084fc" }
+};
+
+function applyTheme(cfg) {
+  document.documentElement.style.setProperty("--bg-main", cfg.bgMain);
+  document.documentElement.style.setProperty("--bg-card", cfg.bgCard);
+  document.documentElement.style.setProperty("--accent", cfg.accent);
+  document.documentElement.style.setProperty("--video-fit", cfg.videoFit || "contain");
+  document.getElementById("tickerText").textContent = cfg.ticker || defaultTheme.ticker;
 }
 
-function getFormLayout() {
-  const w = document.getElementById("cfgSidebarWidth").value;
-  document.getElementById("lblWidth").textContent = w;
+function applyPreset(key) {
+  const p = themePresets[key];
+  if (!p) return;
+  document.getElementById("cfgBgMain").value = p.bgMain;
+  document.getElementById("cfgBgCard").value = p.bgCard;
+  document.getElementById("cfgAccent").value = p.accent;
+  previewTheme();
+}
+
+function getFormTheme() {
   return {
-    sidebarPos: document.getElementById("cfgSidebarPos").value,
-    sidebarWidth: w,
-    osdPos: document.getElementById("cfgOsdPos").value,
+    bgMain: document.getElementById("cfgBgMain").value,
+    bgCard: document.getElementById("cfgBgCard").value,
+    accent: document.getElementById("cfgAccent").value,
     videoFit: document.getElementById("cfgVideoFit").value,
-    accentColor: document.getElementById("cfgAccentColor").value
+    ticker: document.getElementById("cfgTicker").value.trim() || defaultTheme.ticker
   };
 }
 
-function previewLayout() { applyLayout(getFormLayout()); }
+function previewTheme() { applyTheme(getFormTheme()); }
 
-function loadSavedLayout() {
-  const saved = JSON.parse(localStorage.getItem("my_tv_layout")) || defaultLayout;
-  applyLayout(saved);
-  document.getElementById("cfgSidebarPos").value = saved.sidebarPos;
-  document.getElementById("cfgSidebarWidth").value = saved.sidebarWidth;
-  document.getElementById("lblWidth").textContent = saved.sidebarWidth;
-  document.getElementById("cfgOsdPos").value = saved.osdPos;
+function loadSavedTheme() {
+  let saved = defaultTheme;
+  try {
+    saved = { ...defaultTheme, ...(JSON.parse(localStorage.getItem("my_tv_theme_v2")) || {}) };
+  } catch (e) {}
+  applyTheme(saved);
+  document.getElementById("cfgBgMain").value = saved.bgMain;
+  document.getElementById("cfgBgCard").value = saved.bgCard;
+  document.getElementById("cfgAccent").value = saved.accent;
   document.getElementById("cfgVideoFit").value = saved.videoFit;
-  document.getElementById("cfgAccentColor").value = saved.accentColor;
+  document.getElementById("cfgTicker").value = saved.ticker;
 }
 
-function saveLayout() {
-  const cfg = getFormLayout();
-  try { localStorage.setItem("my_tv_layout", JSON.stringify(cfg)); } catch (e) {}
-  applyLayout(cfg);
-  closeLayoutModal();
+function saveTheme() {
+  const cfg = getFormTheme();
+  try { localStorage.setItem("my_tv_theme_v2", JSON.stringify(cfg)); } catch (e) {}
+  applyTheme(cfg);
+  closeThemeModal();
 }
 
-function resetLayout() {
-  localStorage.removeItem("my_tv_layout");
-  loadSavedLayout();
+function resetTheme() {
+  localStorage.removeItem("my_tv_theme_v2");
+  loadSavedTheme();
 }
 
-function openLayoutModal() { clearTimeout(hideTimer); document.getElementById("layoutModal").style.display = "flex"; }
-function closeLayoutModal() { document.getElementById("layoutModal").style.display = "none"; resetHideTimer(); }
+function openThemeModal() { clearTimeout(hideTimer); document.getElementById("themeModal").style.display = "flex"; }
+function closeThemeModal() { document.getElementById("themeModal").style.display = "none"; resetHideTimer(); }
 
-// === 2. MANAJEMEN GRUP & GESER KIRI-KANAN ===
-function scrollGroups(offset) {
-  groupBar.scrollBy({ left: offset, behavior: "smooth" });
-  showControls();
+// === 2. KONTROL PEMUTAR & AUTO-HIDE 3 DETIK ===
+function showPlayerOverlays() {
+  if (isScreenLocked) {
+    document.getElementById("btnUnlock").style.display = "block";
+    resetHideTimer();
+    return;
+  }
+  playerHeaderOverlay.classList.remove("hidden");
+  playerControls.classList.remove("hidden");
+  resetHideTimer();
+}
+
+function hidePlayerOverlays() {
+  if (isTouching || isAnyModalOpen()) return;
+  playerHeaderOverlay.classList.add("hidden");
+  playerControls.classList.add("hidden");
+  document.getElementById("btnUnlock").style.display = "none";
+}
+
+function resetHideTimer() {
+  clearTimeout(hideTimer);
+  if (isTouching) return;
+  hideTimer = setTimeout(hidePlayerOverlays, 3000);
+}
+
+function toggleLock() {
+  isScreenLocked = !isScreenLocked;
+  if (isScreenLocked) {
+    playerHeaderOverlay.classList.add("hidden");
+    playerControls.classList.add("hidden");
+    document.getElementById("btnUnlock").style.display = "block";
+    resetHideTimer();
+  } else {
+    document.getElementById("btnUnlock").style.display = "none";
+    showPlayerOverlays();
+  }
+}
+
+function toggleMute() {
+  video.muted = !video.muted;
+  if (!video.muted) video.volume = 1.0;
+  document.getElementById("btnMute").textContent = video.muted ? "🔇" : "🔊";
+  showPlayerOverlays();
+}
+
+function togglePlayPause() {
+  if (video.paused) {
+    video.play().catch(() => {});
+    document.getElementById("btnPlayPause").textContent = "⏸";
+  } else {
+    video.pause();
+    document.getElementById("btnPlayPause").textContent = "▶";
+  }
+  showPlayerOverlays();
+}
+
+function toggleFullscreenMode() {
+  document.body.classList.toggle("is-fullscreen");
+  const isFs = document.body.classList.contains("is-fullscreen");
+  document.getElementById("btnFullscreen").textContent = isFs ? "🡼" : "⛶";
+  if (isFs && document.documentElement.requestFullscreen) {
+    document.documentElement.requestFullscreen().catch(() => {});
+  } else if (!isFs && document.fullscreenElement && document.exitFullscreen) {
+    document.exitFullscreen().catch(() => {});
+  }
+  showPlayerOverlays();
 }
 
 function prevChannel() {
@@ -104,6 +189,7 @@ function nextChannel() {
   playVisibleIndex((focusedPos + 1) % total);
 }
 
+// === 3. GRUP, FAVORIT & DAFTAR KARTU CHANNEL ===
 function savePlaylistsToStorage() {
   try {
     const slim = playlists.map(g => ({ ...g, channels: g.channels.slice(0, 400) }));
@@ -111,86 +197,129 @@ function savePlaylistsToStorage() {
   } catch (e) {}
 }
 
-function renderGroupBar() {
-  groupBar.innerHTML = "";
+function saveFavorites() {
+  try { localStorage.setItem("my_tv_favs_v1", JSON.stringify(favorites)); } catch (e) {}
+}
 
-  const allBtn = document.createElement("button");
-  allBtn.type = "button";
-  allBtn.className = "group-pill" + (activeGroupId === "all" ? " active" : "");
-  allBtn.textContent = "Semua";
-  allBtn.onclick = () => selectGroup("all");
-  groupBar.appendChild(allBtn);
+function toggleFavorite(ch, e) {
+  if (e) e.stopPropagation();
+  const idx = favorites.findIndex(f => f.url === ch.url);
+  if (idx >= 0) favorites.splice(idx, 1);
+  else favorites.push(ch);
+  saveFavorites();
+  renderGroupDropdown();
+  renderChannelList();
+}
 
-  playlists.forEach((grp) => {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "group-pill" + (activeGroupId === grp.id ? " active" : "");
-    btn.textContent = `${grp.name} (${grp.channels.length})`;
-    btn.onclick = () => selectGroup(grp.id);
-    groupBar.appendChild(btn);
+function renderGroupDropdown() {
+  groupSelect.innerHTML = "";
+
+  const optAll = document.createElement("option");
+  optAll.value = "all";
+  optAll.textContent = "SEMUA";
+  groupSelect.appendChild(optAll);
+
+  const optFav = document.createElement("option");
+  optFav.value = "fav";
+  optFav.textContent = `★ FAVORIT (${favorites.length})`;
+  groupSelect.appendChild(optFav);
+
+  playlists.forEach(grp => {
+    const opt = document.createElement("option");
+    opt.value = grp.id;
+    opt.textContent = `${grp.name.toUpperCase()} (${grp.channels.length})`;
+    groupSelect.appendChild(opt);
   });
 
-  if (activeGroupId !== "all" && playlists.length > 1) {
-    const delBtn = document.createElement("button");
-    delBtn.type = "button";
-    delBtn.className = "group-del";
-    delBtn.textContent = "🗑️ Hapus";
-    delBtn.onclick = () => deleteActiveGroup();
-    groupBar.appendChild(delBtn);
+  groupSelect.value = activeGroupId;
+  const delBtn = document.getElementById("btnDelGroup");
+  if (activeGroupId !== "all" && activeGroupId !== "fav" && playlists.length > 1) {
+    delBtn.classList.remove("hidden");
+  } else {
+    delBtn.classList.add("hidden");
   }
 }
 
-function selectGroup(groupId) {
-  activeGroupId = groupId;
-  searchBox.value = "";
+function onGroupSelectChange() {
+  activeGroupId = groupSelect.value;
   focusedPos = 0;
-  renderGroupBar();
+  renderGroupDropdown();
   renderChannelList();
-  showControls();
+  showPlayerOverlays();
 }
 
 function deleteActiveGroup() {
   playlists = playlists.filter(g => g.id !== activeGroupId);
-  activeGroupId = playlists.length ? playlists[0].id : "all";
+  activeGroupId = "all";
   savePlaylistsToStorage();
-  renderGroupBar();
+  renderGroupDropdown();
   renderChannelList();
+}
+
+function toggleSearch() {
+  const wrap = document.getElementById("searchWrap");
+  wrap.classList.toggle("hidden");
+  if (!wrap.classList.contains("hidden")) searchBox.focus();
+  else { searchBox.value = ""; renderChannelList(); }
 }
 
 function renderChannelList() {
   const q = searchBox.value.toLowerCase().trim();
   visibleChannels = [];
 
-  const targetGroups = activeGroupId === "all"
-    ? playlists
-    : playlists.filter(g => g.id === activeGroupId);
-
-  targetGroups.forEach(grp => {
-    grp.channels.forEach(ch => {
-      if (!q || ch.name.toLowerCase().includes(q) || (ch.group && ch.group.toLowerCase().includes(q))) {
-        visibleChannels.push({ ...ch, parentGroup: grp.name });
-      }
+  if (activeGroupId === "fav") {
+    favorites.forEach(ch => {
+      if (!q || ch.name.toLowerCase().includes(q)) visibleChannels.push({ ...ch, parentGroup: "FAVORIT" });
     });
-  });
+  } else {
+    const targets = activeGroupId === "all" ? playlists : playlists.filter(g => g.id === activeGroupId);
+    targets.forEach(grp => {
+      grp.channels.forEach(ch => {
+        if (!q || ch.name.toLowerCase().includes(q) || (ch.group && ch.group.toLowerCase().includes(q))) {
+          visibleChannels.push({ ...ch, parentGroup: grp.name });
+        }
+      });
+    });
+  }
 
-  document.getElementById("totalCount").textContent = visibleChannels.length;
   const frag = document.createDocumentFragment();
   const limit = Math.min(visibleChannels.length, 250);
 
   for (let pos = 0; pos < limit; pos++) {
     const ch = visibleChannels[pos];
     const li = document.createElement("li");
-    li.className = "channel-item";
+    li.className = "channel-card";
     li.dataset.pos = pos;
     li.dataset.url = ch.url;
-    const subLabel = activeGroupId === "all" ? ch.parentGroup : (ch.group || "");
-    li.innerHTML = `<span class="num">${String(pos + 1).padStart(2, "0")}</span><div class="info"><div class="name">${ch.name}</div>${subLabel ? `<div class="group">${subLabel}</div>` : ""}</div>`;
-    li.onclick = () => {
-      tryEnterFullscreen();
-      focusedPos = pos;
-      playVisibleIndex(pos);
-      closeSidebar(true);
-    };
+
+    const logoBox = document.createElement("div");
+    logoBox.className = "ch-logo-box";
+    if (ch.logo) {
+      const img = document.createElement("img");
+      img.src = ch.logo;
+      img.loading = "lazy";
+      img.onerror = () => { logoBox.innerHTML = `<span class="ch-logo-fallback">📺<br>TV</span>`; };
+      logoBox.appendChild(img);
+    } else {
+      logoBox.innerHTML = `<span class="ch-logo-fallback">📺<br>${String(pos + 1).padStart(2, "0")}</span>`;
+    }
+
+    const meta = document.createElement("div");
+    meta.className = "ch-meta";
+    const subText = ch.group || ch.parentGroup || "LIVE TV";
+    meta.innerHTML = `<div class="ch-name">${ch.name}</div><div class="ch-sub">${subText}</div>`;
+
+    const isFav = favorites.some(f => f.url === ch.url);
+    const favBtn = document.createElement("button");
+    favBtn.type = "button";
+    favBtn.className = "fav-btn" + (isFav ? " is-fav" : "");
+    favBtn.textContent = isFav ? "★" : "☆";
+    favBtn.onclick = (e) => toggleFavorite(ch, e);
+
+    li.appendChild(logoBox);
+    li.appendChild(meta);
+    li.appendChild(favBtn);
+    li.onclick = () => { focusedPos = pos; playVisibleIndex(pos); };
     frag.appendChild(li);
   }
 
@@ -210,9 +339,9 @@ function updateHighlight() {
   }
 }
 
-// === 3. PARSER & TAMBAH GRUP BARU ===
+// === 4. PARSER & TAMBAH PLAYLIST (M3U & M3U8 SATUAN) ===
 function normalizeUrl(raw) {
-  let u = raw.trim().replace(/^https?:\/\//i, (m) => m.toLowerCase());
+  let u = raw.trim().replace(/^https?:\/\//i, m => m.toLowerCase());
   if (!/^https?:\/\//i.test(u)) u = "https://" + u;
   return u;
 }
@@ -220,13 +349,15 @@ function normalizeUrl(raw) {
 function parseM3U(rawText) {
   const lines = rawText.split(/\r?\n/);
   const parsed = [];
-  let name = null, group = "", referer = "", userAgent = "";
+  let name = null, group = "", logo = "", referer = "", userAgent = "";
   for (let raw of lines) {
     const line = raw.trim();
     if (!line) continue;
     if (line.startsWith("#EXTINF:")) {
       const gm = line.match(/group-title="([^"]*)"/i);
       group = gm ? gm[1].trim() : "";
+      const lm = line.match(/tvg-logo="([^"]*)"/i);
+      logo = lm ? lm[1].trim() : "";
       const ci = line.lastIndexOf(",");
       name = ci !== -1 ? line.slice(ci + 1).trim() : "";
     } else if (line.startsWith("#EXTVLCOPT:http-referrer=")) {
@@ -236,8 +367,8 @@ function parseM3U(rawText) {
     } else if (line.startsWith("#")) {
       continue;
     } else if (/^https?:\/\//i.test(line)) {
-      parsed.push({ name: name || `Channel ${parsed.length + 1}`, group, url: normalizeUrl(line), referer, userAgent });
-      name = null; group = ""; referer = ""; userAgent = "";
+      parsed.push({ name: name || `Channel ${parsed.length + 1}`, group, logo, url: normalizeUrl(line), referer, userAgent });
+      name = null; group = ""; logo = ""; referer = ""; userAgent = "";
     }
   }
   return parsed;
@@ -266,7 +397,7 @@ function handleFileUpload(e) {
     document.getElementById("m3uGroupName").value = file.name.replace(/\.[^/.]+$/, "");
   }
   const reader = new FileReader();
-  reader.onload = (ev) => {
+  reader.onload = ev => {
     document.getElementById("m3uTextInput").value = ev.target.result;
     showM3uFeedback(`File "${file.name}" terbaca. Klik Buat Grup.`);
   };
@@ -280,8 +411,7 @@ async function addNewGroup() {
 
   if (!urlInput && /^https?:\/\/\S+$/i.test(textInput)) urlInput = textInput;
 
-  let parsed = [];
-  let isSingleStream = false;
+  let parsed = [], isSingleStream = false;
 
   if (urlInput) {
     urlInput = normalizeUrl(urlInput);
@@ -291,15 +421,11 @@ async function addNewGroup() {
     showM3uFeedback("Memeriksa link siaran...");
     try {
       const res = await fetch(urlInput);
-      if (!res.ok) {
-        return showM3uFeedback(`Link mati atau ditolak server (Error ${res.status}).`);
-      }
+      if (!res.ok) return showM3uFeedback(`Link mati atau ditolak server (Error ${res.status}).`);
       const rawM3u = await res.text();
-      const isHlsManifest = /#EXT-X-(STREAM-INF|TARGETDURATION|VERSION)/i.test(rawM3u);
-
-      if (isHlsManifest) {
+      if (/#EXT-X-(STREAM-INF|TARGETDURATION|VERSION)/i.test(rawM3u)) {
         isSingleStream = true;
-        parsed = [{ name: fallbackName, group: fallbackName, url: urlInput, referer: "", userAgent: "" }];
+        parsed = [{ name: fallbackName, group: fallbackName, logo: "", url: urlInput, referer: "", userAgent: "" }];
       } else {
         parsed = parseM3U(rawM3u);
         if (!parsed.length && looksLikeM3u8) {
@@ -315,7 +441,6 @@ async function addNewGroup() {
         return showM3uFeedback("Gagal mengunduh link (pastikan URL utuh & aktif).");
       }
     }
-
     if (!customName) customName = fallbackName;
   } else {
     if (!textInput) return showM3uFeedback("Masukkan link .m3u/.m3u8 atau tempel teks #EXTM3U.");
@@ -324,7 +449,6 @@ async function addNewGroup() {
   }
 
   if (!parsed.length) return showM3uFeedback("Tidak ditemukan daftar channel di dalamnya.");
-
   if (playlists.length === 1 && playlists[0].id === "default-demo") playlists = [];
 
   const newGroup = {
@@ -338,18 +462,17 @@ async function addNewGroup() {
   playlists.push(newGroup);
   savePlaylistsToStorage();
   closeM3uModal();
-  selectGroup(newGroup.id);
+  activeGroupId = newGroup.id;
+  renderGroupDropdown();
+  renderChannelList();
   if (visibleChannels.length > 0) playVisibleIndex(0);
 }
 
 async function syncGroups() {
-  const targets = activeGroupId === "all"
-    ? playlists.filter(g => g.url && !g.isSingleStream)
-    : playlists.filter(g => g.id === activeGroupId && g.url && !g.isSingleStream);
-
-  if (!targets.length) return showOSD(0, "Info Sync", "Grup satuan / manual tidak perlu disinkronkan");
-
-  showOSD(0, "Memperbarui...", `Mengunduh ulang ${targets.length} grup...`);
+  const targets = playlists.filter(g => g.url && !g.isSingleStream);
+  if (!targets.length) return;
+  document.getElementById("osdStatus").textContent = "Memperbarui...";
+  showPlayerOverlays();
   for (const grp of targets) {
     try {
       const res = await fetch(grp.url + "?t=" + Date.now());
@@ -358,27 +481,12 @@ async function syncGroups() {
     } catch (e) {}
   }
   savePlaylistsToStorage();
-  renderGroupBar();
+  renderGroupDropdown();
   renderChannelList();
-  showOSD(0, "Selesai", "Daftar channel berhasil diperbarui");
+  document.getElementById("osdStatus").textContent = "● LIVE";
 }
 
-// === 4. PEMUTAR VIDEO, FULLSCREEN & AUTO-HIDE 3 DETIK SETELAH BERHENTI DIGESER ===
-function tryEnterFullscreen() {
-  const el = document.documentElement;
-  if (!document.fullscreenElement && el.requestFullscreen) {
-    el.requestFullscreen().catch(() => {});
-  }
-}
-
-function cycleQuality() {
-  const btn = document.getElementById("qualityBtn");
-  if (qualityMode === "auto") { qualityMode = "low"; btn.textContent = "🐢 Hemat"; if (hls) hls.currentLevel = 0; }
-  else if (qualityMode === "low") { qualityMode = "high"; btn.textContent = "🔥 HD"; if (hls && hls.levels.length) hls.currentLevel = hls.levels.length - 1; }
-  else { qualityMode = "auto"; btn.textContent = "⚡ Auto"; if (hls) hls.currentLevel = -1; }
-  showControls();
-}
-
+// === 5. PEMUTAR HLS & DETEKSI SENTUHAN / REMOTE ===
 function playVisibleIndex(pos) {
   const ch = visibleChannels[pos];
   if (!ch) return;
@@ -390,7 +498,10 @@ function playVisibleIndex(pos) {
   }
 
   updateHighlight();
-  showOSD(pos, ch.name, "Menghubungkan siaran...");
+  document.getElementById("osdChannelName").textContent = ch.name;
+  document.getElementById("osdStatus").textContent = "Menghubungkan...";
+  showPlayerOverlays();
+
   if (hls) { hls.destroy(); hls = null; }
   video.pause(); video.removeAttribute("src"); video.load();
 
@@ -401,6 +512,8 @@ function playVisibleIndex(pos) {
     hls.on(Hls.Events.MANIFEST_PARSED, () => {
       video.muted = false;
       video.play().catch(() => { video.muted = true; video.play(); });
+      document.getElementById("btnPlayPause").textContent = "⏸";
+      document.getElementById("btnMute").textContent = video.muted ? "🔇" : "🔊";
       document.getElementById("osdStatus").textContent = "● LIVE";
       resetHideTimer();
     });
@@ -417,124 +530,49 @@ function playVisibleIndex(pos) {
   }
 }
 
-video.addEventListener("click", () => {
-  tryEnterFullscreen();
-  if (video.muted) { video.muted = false; video.volume = 1.0; }
-  const isHidden = floatingControls.classList.contains("hidden");
-  if (isHidden && !isSidebarOpen) {
-    showControls();
-  } else {
-    toggleSidebar();
-    showControls();
+playerSection.addEventListener("click", (e) => {
+  if (e.target.closest("button")) return;
+  if (video.muted) {
+    video.muted = false;
+    video.volume = 1.0;
+    document.getElementById("btnMute").textContent = "🔊";
   }
+  showPlayerOverlays();
 });
 
-// Pantau semua sentuhan, geseran (scroll/swipe), dan perubahan bilah atas
-window.addEventListener("touchstart", () => {
-  isTouching = true;
-  showControls();
-}, { passive: true });
-
-window.addEventListener("touchmove", () => {
-  isTouching = true;
-  showControls();
-}, { passive: true });
-
-window.addEventListener("touchend", () => {
-  isTouching = false;
-  tryEnterFullscreen();
-  resetHideTimer();
-}, { passive: true });
-
-window.addEventListener("touchcancel", () => {
-  isTouching = false;
-  resetHideTimer();
-}, { passive: true });
-
-window.addEventListener("scroll", () => {
-  showControls();
-}, true);
-
-window.addEventListener("resize", () => {
-  showControls();
-});
-
-document.addEventListener("fullscreenchange", () => {
-  showControls();
-});
+window.addEventListener("touchstart", () => { isTouching = true; showPlayerOverlays(); }, { passive: true });
+window.addEventListener("touchmove", () => { isTouching = true; showPlayerOverlays(); }, { passive: true });
+window.addEventListener("touchend", () => { isTouching = false; resetHideTimer(); }, { passive: true });
+window.addEventListener("touchcancel", () => { isTouching = false; resetHideTimer(); }, { passive: true });
 
 channelListEl.addEventListener("touchmove", (e) => {
   e.stopPropagation();
   isTouching = true;
-  showControls();
+  showPlayerOverlays();
 }, { passive: true });
-
-groupBar.addEventListener("touchmove", (e) => {
-  e.stopPropagation();
-  isTouching = true;
-  showControls();
-}, { passive: true });
-
-function showControls() {
-  floatingControls.classList.remove("hidden");
-  osdBanner.classList.remove("hidden");
-  resetHideTimer();
-}
-
-function hideControls() {
-  if (isTouching || isAnyModalOpen() || document.activeElement === searchBox) return;
-  if (isSidebarOpen) closeSidebar(true);
-  osdBanner.classList.add("hidden");
-  floatingControls.classList.add("hidden");
-  tryEnterFullscreen();
-}
-
-function showOSD(idx, name, status) {
-  document.getElementById("osdNum").textContent = `CH ${String(idx + 1).padStart(2, "0")}`;
-  document.getElementById("osdName").textContent = name;
-  document.getElementById("osdStatus").textContent = status;
-  showControls();
-}
-
-function openSidebar() { isSidebarOpen = true; sidebar.classList.remove("closed"); updateHighlight(); showControls(); }
-function closeSidebar(skipTimer = false) { isSidebarOpen = false; sidebar.classList.add("closed"); searchBox.blur(); if (!skipTimer) resetHideTimer(); }
-function toggleSidebar() { isSidebarOpen ? closeSidebar() : openSidebar(); }
 
 function isAnyModalOpen() {
-  return document.getElementById("m3uModal").style.display === "flex" ||
-         document.getElementById("layoutModal").style.display === "flex";
-}
-
-function resetHideTimer() {
-  clearTimeout(hideTimer);
-  if (isTouching) return;
-  hideTimer = setTimeout(hideControls, 3000);
+  return document.getElementById("themeModal").style.display === "flex" ||
+         document.getElementById("m3uModal").style.display === "flex";
 }
 
 document.addEventListener("keydown", (e) => {
   if (isAnyModalOpen()) {
-    if (e.key === "Escape") { closeM3uModal(); closeLayoutModal(); }
+    if (e.key === "Escape") { closeThemeModal(); closeM3uModal(); }
     return;
   }
   if (document.activeElement === searchBox && e.key !== "Escape") return;
-  showControls();
+  showPlayerOverlays();
 
   const maxIdx = Math.min(visibleChannels.length, 250) - 1;
-  if (isSidebarOpen) {
-    if (e.key === "ArrowDown" && focusedPos < maxIdx) { e.preventDefault(); focusedPos++; updateHighlight(); }
-    else if (e.key === "ArrowUp" && focusedPos > 0) { e.preventDefault(); focusedPos--; updateHighlight(); }
-    else if (e.key === "Enter") { e.preventDefault(); playVisibleIndex(focusedPos); closeSidebar(true); }
-    else if (e.key === "ArrowRight" || e.key === "Escape") { e.preventDefault(); closeSidebar(); }
-  } else {
-    if (e.key === "ArrowLeft") { e.preventDefault(); prevChannel(); }
-    else if (e.key === "ArrowRight") { e.preventDefault(); nextChannel(); }
-    else if (e.key === "Enter") { e.preventDefault(); openSidebar(); }
-    else if (e.key === "ArrowUp" && maxIdx >= 0) { e.preventDefault(); prevChannel(); }
-    else if (e.key === "ArrowDown" && maxIdx >= 0) { e.preventDefault(); nextChannel(); }
-  }
+  if (e.key === "ArrowDown" && focusedPos < maxIdx) { e.preventDefault(); focusedPos++; updateHighlight(); }
+  else if (e.key === "ArrowUp" && focusedPos > 0) { e.preventDefault(); focusedPos--; updateHighlight(); }
+  else if (e.key === "Enter") { e.preventDefault(); playVisibleIndex(focusedPos); }
+  else if (e.key === "ArrowLeft") { e.preventDefault(); prevChannel(); }
+  else if (e.key === "ArrowRight") { e.preventDefault(); nextChannel(); }
 });
 
-loadSavedLayout();
-renderGroupBar();
+loadSavedTheme();
+renderGroupDropdown();
 renderChannelList();
-if (visibleChannels.length > 0) playVisibleIndex(0);
+if (visibleChannels.length > 0) playVisibleIn
