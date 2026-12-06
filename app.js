@@ -202,7 +202,13 @@ function updateHighlight() {
   }
 }
 
-// === 3. PARSER & TAMBAH GRUP BARU ===
+// === 3. PARSER & TAMBAH GRUP BARU (M3U & M3U8 SATUAN) ===
+function normalizeUrl(raw) {
+  let u = raw.trim().replace(/^https?:\/\//i, (m) => m.toLowerCase());
+  if (!/^https?:\/\//i.test(u)) u = "https://" + u;
+  return u;
+}
+
 function parseM3U(rawText) {
   const lines = rawText.split(/\r?\n/);
   const parsed = [];
@@ -221,8 +227,8 @@ function parseM3U(rawText) {
       userAgent = line.split("=").slice(1).join("=").trim();
     } else if (line.startsWith("#")) {
       continue;
-    } else if (line.startsWith("http")) {
-      parsed.push({ name: name || `Channel ${parsed.length + 1}`, group, url: line, referer, userAgent });
+    } else if (/^https?:\/\//i.test(line)) {
+      parsed.push({ name: name || `Channel ${parsed.length + 1}`, group, url: normalizeUrl(line), referer, userAgent });
       name = null; group = ""; referer = ""; userAgent = "";
     }
   }
@@ -266,28 +272,49 @@ async function addNewGroup() {
 
   if (!urlInput && /^https?:\/\/\S+$/i.test(textInput)) urlInput = textInput;
 
-  let rawM3u = "";
+  let parsed = [];
+  let isSingleStream = false;
+
   if (urlInput) {
-    if (!urlInput.startsWith("http")) urlInput = "https://" + urlInput;
-    showM3uFeedback("Mengunduh playlist...");
+    urlInput = normalizeUrl(urlInput);
+    const looksLikeM3u8 = /\.m3u8(\?|$)/i.test(urlInput);
+    const fallbackName = customName || urlInput.split("/").pop().split("?")[0].replace(/\.m3u8?$/i, "") || `Grup ${playlists.length + 1}`;
+
+    showM3uFeedback("Memeriksa link siaran...");
     try {
       const res = await fetch(urlInput);
-      if (!res.ok) throw new Error("HTTP " + res.status);
-      rawM3u = await res.text();
+      if (!res.ok) {
+        return showM3uFeedback(`Link mati atau ditolak server (Error ${res.status}).`);
+      }
+      const rawM3u = await res.text();
+      const isHlsManifest = /#EXT-X-(STREAM-INF|TARGETDURATION|VERSION)/i.test(rawM3u);
+
+      if (isHlsManifest) {
+        isSingleStream = true;
+        parsed = [{ name: fallbackName, group: fallbackName, url: urlInput, referer: "", userAgent: "" }];
+      } else {
+        parsed = parseM3U(rawM3u);
+        if (!parsed.length && looksLikeM3u8) {
+          isSingleStream = true;
+          parsed = [{ name: fallbackName, group: fallbackName, url: urlInput, referer: "", userAgent: "" }];
+        }
+      }
     } catch (err) {
-      return showM3uFeedback("Gagal mengunduh link (pastikan URL utuh & aktif).");
+      if (looksLikeM3u8) {
+        isSingleStream = true;
+        parsed = [{ name: fallbackName, group: fallbackName, url: urlInput, referer: "", userAgent: "" }];
+      } else {
+        return showM3uFeedback("Gagal mengunduh link (pastikan URL utuh & aktif).");
+      }
     }
-    if (!customName) {
-      const filePart = urlInput.split("/").pop().split("?")[0].replace(/\.m3u8?$/i, "");
-      customName = filePart || `Grup ${playlists.length + 1}`;
-    }
+
+    if (!customName) customName = fallbackName;
   } else {
-    if (!textInput) return showM3uFeedback("Masukkan link .m3u atau tempel teks #EXTM3U.");
-    rawM3u = textInput;
+    if (!textInput) return showM3uFeedback("Masukkan link .m3u/.m3u8 atau tempel teks #EXTM3U.");
+    parsed = parseM3U(textInput);
     if (!customName) customName = `Grup ${playlists.length + 1}`;
   }
 
-  const parsed = parseM3U(rawM3u);
   if (!parsed.length) return showM3uFeedback("Tidak ditemukan daftar channel di dalamnya.");
 
   if (playlists.length === 1 && playlists[0].id === "default-demo") playlists = [];
@@ -296,6 +323,7 @@ async function addNewGroup() {
     id: "grp-" + Date.now(),
     name: customName,
     url: urlInput || "",
+    isSingleStream,
     channels: parsed
   };
 
@@ -308,10 +336,10 @@ async function addNewGroup() {
 
 async function syncGroups() {
   const targets = activeGroupId === "all"
-    ? playlists.filter(g => g.url)
-    : playlists.filter(g => g.id === activeGroupId && g.url);
+    ? playlists.filter(g => g.url && !g.isSingleStream)
+    : playlists.filter(g => g.id === activeGroupId && g.url && !g.isSingleStream);
 
-  if (!targets.length) return showOSD(0, "Info Sync", "Grup ini berasal dari teks manual (tanpa link)");
+  if (!targets.length) return showOSD(0, "Info Sync", "Grup satuan / manual tidak perlu disinkronkan");
 
   showOSD(0, "Memperbarui...", `Mengunduh ulang ${targets.length} grup...`);
   for (const grp of targets) {
