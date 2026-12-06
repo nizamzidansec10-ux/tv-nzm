@@ -32,8 +32,20 @@ html, body {
 
 input, textarea, select { user-select: text; font-family: inherit; }
 
-#videoContainer { position: relative; width: 100%; height: 100%; background: #000; }
-video { width: 100%; height: 100%; object-fit: var(--rasio-video); cursor: pointer; }
+#videoContainer {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  background: #000;
+  transition: height 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+}
+video {
+  width: 100%;
+  height: 100%;
+  object-fit: var(--rasio-video);
+  cursor: pointer;
+  transition: all 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+}
 
 #osdBanner {
   position: absolute;
@@ -44,9 +56,15 @@ video { width: 100%; height: 100%; object-fit: var(--rasio-video); cursor: point
   border-radius: var(--radius-sudut);
   max-width: 72vw;
   pointer-events: none;
-  transition: opacity 0.3s ease;
+  opacity: 1;
+  transform: translateY(0);
+  transition: opacity 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+              transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
 }
-#osdBanner.hidden { opacity: 0; }
+#osdBanner.hidden {
+  opacity: 0;
+  transform: translateY(-12px);
+}
 body.osd-top-right #osdBanner { top: var(--jarak-tepi); right: var(--jarak-tepi); }
 body.osd-top-left #osdBanner { top: var(--jarak-tepi); left: var(--jarak-tepi); }
 body.osd-bottom-left #osdBanner { bottom: 72px; left: var(--jarak-tepi); }
@@ -64,10 +82,14 @@ body.osd-bottom-left #osdBanner { bottom: 72px; left: var(--jarak-tepi); }
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 6px;
-  transition: opacity 0.3s ease;
+  opacity: 1;
+  transform: translateY(0);
+  transition: opacity 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+              transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
 }
 #floatingControls.hidden {
   opacity: 0;
+  transform: translateY(14px);
   pointer-events: none;
 }
 
@@ -92,14 +114,16 @@ body.osd-bottom-left #osdBanner { bottom: 72px; left: var(--jarak-tepi); }
   padding: 14px 12px 72px 12px;
   display: flex;
   flex-direction: column;
-  transition: transform 0.24s ease;
+  opacity: 1;
+  transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+              opacity 0.38s cubic-bezier(0.22, 1, 0.36, 1);
   z-index: 40;
   overscroll-behavior: contain;
 }
 body.sidebar-left #sidebar { left: 0; border-right: 1px solid rgba(255, 255, 255, 0.14); }
-body.sidebar-left #sidebar.closed { transform: translateX(-105%); pointer-events: none; }
+body.sidebar-left #sidebar.closed { transform: translateX(-105%); opacity: 0; pointer-events: none; }
 body.sidebar-right #sidebar { right: 0; border-left: 1px solid rgba(255, 255, 255, 0.14); }
-body.sidebar-right #sidebar.closed { transform: translateX(105%); pointer-events: none; }
+body.sidebar-right #sidebar.closed { transform: translateX(105%); opacity: 0; pointer-events: none; }
 
 .sidebar-header {
   display: flex;
