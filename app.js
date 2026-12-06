@@ -27,7 +27,8 @@ let displayLimit = 80;
 let currentChannelUrl = "";
 let focusedPos = 0;
 let qualityMode = "auto";
-let hls = null, hideTimer = null, isTouching = false, isScreenLocked = false, netRetryCount = 0;
+let hls = null, hideTimer = null, connectWatchdog = null;
+let isTouching = false, isScreenLocked = false, netRetryCount = 0, hasStartedPlaying = false;
 
 const video = document.getElementById("videoPlayer");
 const playerSection = document.getElementById("playerSection");
@@ -43,7 +44,6 @@ const ICON_SHRINK = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none"
 
 document.getElementById("btnFullscreen").innerHTML = ICON_EXPAND;
 
-// Ketuk badge LIVE di pojok kiri atas video untuk ganti mode hemat/HD
 osdBadge.style.cursor = "pointer";
 osdBadge.title = "Ketuk untuk ubah kualitas (Auto / Hemat / HD)";
 osdBadge.addEventListener("click", (e) => {
@@ -270,7 +270,7 @@ function nextChannel() {
   playVisibleIndex((focusedPos + 1) % total);
 }
 
-// === 3. GRUP, FAVORIT & DAFTAR KARTU CHANNEL RINGAN ===
+// === 3. GRUP, FAVORIT & DAFTAR KARTU CHANNEL ===
 function savePlaylistsToStorage() {
   try {
     const slim = playlists.map(g => ({ ...g, channels: g.channels.slice(0, 400) }));
@@ -555,7 +555,7 @@ async function addNewGroup() {
     name: customName,
     url: urlInput || "",
     isSingleStream,
-    channels: parsed
+    channels: parsed.slice(0, 400)
   };
 
   playlists.push(newGroup);
@@ -577,160 +577,10 @@ async function syncGroups() {
     try {
       const res = await fetch(grp.url + "?t=" + Date.now());
       const parsed = parseM3U(await res.text());
-      if (parsed.length > 0) grp.channels = parsed;
+      if (parsed.length > 0) grp.channels = parsed.slice(0, 400);
     } catch (e) {}
   }
   savePlaylistsToStorage();
   renderGroupDropdown();
   renderChannelList();
-  document.getElementById("osdStatus").textContent = "● LIVE";
-}
-
-// === 5. PEMUTAR HLS FAST-START (ANTI BUFFERING LAMA) ===
-function destroyHls() {
-  if (hls) {
-    try {
-      hls.stopLoad();
-      hls.detachMedia();
-      hls.destroy();
-    } catch (e) {}
-    hls = null;
-  }
-}
-
-function playVisibleIndex(pos) {
-  const ch = visibleChannels[pos];
-  if (!ch) return;
-  focusedPos = pos;
-  currentChannelUrl = ch.url;
-  netRetryCount = 0;
-
-  if (window.AndroidBridge && window.AndroidBridge.setHeaders) {
-    window.AndroidBridge.setHeaders(ch.referer || "", ch.userAgent || "");
-  }
-
-  updateHighlight();
-  document.getElementById("osdChannelName").textContent = ch.name;
-  document.getElementById("osdStatus").textContent = "Memuat cepat...";
-  showPlayerOverlays();
-
-  destroyHls();
-  video.pause();
-  video.removeAttribute("src");
-
-  if (Hls.isSupported()) {
-    hls = new Hls({
-      enableWorker: true,
-      lowLatencyMode: false,
-      startLevel: 0,
-      startFragPrefetch: true,
-      maxBufferLength: 6,
-      maxMaxBufferLength: 14,
-      backBufferLength: 4,
-      abrEwmaDefaultEstimate: 350000,
-      manifestLoadingTimeOut: 6000,
-      manifestLoadingMaxRetry: 1,
-      levelLoadingTimeOut: 6000,
-      fragLoadingTimeOut: 8000,
-      fragLoadingMaxRetry: 2
-    });
-
-    hls.loadSource(ch.url);
-    hls.attachMedia(video);
-
-    hls.on(Hls.Events.MANIFEST_PARSED, () => {
-      if (qualityMode === "low") hls.currentLevel = 0;
-      else if (qualityMode === "high" && hls.levels.length) hls.currentLevel = hls.levels.length - 1;
-
-      video.muted = false;
-      video.play().catch(() => { video.muted = true; video.play(); });
-      document.getElementById("btnPlayPause").textContent = "⏸";
-      document.getElementById("btnMute").textContent = video.muted ? "🔇" : "🔊";
-      document.getElementById("osdStatus").textContent = "● LIVE";
-      resetHideTimer();
-    });
-
-    hls.on(Hls.Events.ERROR, (_, data) => {
-      if (!data.fatal) {
-        if (data.details === Hls.ErrorDetails.BUFFER_STALLED_ERROR && hls) {
-          document.getElementById("osdStatus").textContent = "⏳ Menyesuaikan...";
-          hls.startLoad();
-        }
-        return;
-      }
-
-      if (data.type === Hls.ErrorTypes.NETWORK_ERROR && netRetryCount < 1) {
-        netRetryCount++;
-        document.getElementById("osdStatus").textContent = "🔄 Menyambung ulang...";
-        hls.startLoad();
-      } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
-        hls.recoverMediaError();
-      } else {
-        document.getElementById("osdStatus").textContent = "⚠️ Link mati / server sibuk";
-        destroyHls();
-      }
-    });
-  } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
-    video.src = ch.url;
-    video.onloadedmetadata = () => {
-      video.play();
-      document.getElementById("osdStatus").textContent = "● LIVE";
-      resetHideTimer();
-    };
-  }
-}
-
-video.addEventListener("waiting", () => {
-  if (hls) document.getElementById("osdStatus").textContent = "⏳ Buffering...";
-});
-
-video.addEventListener("playing", () => {
-  document.getElementById("osdStatus").textContent = "● LIVE";
-});
-
-playerSection.addEventListener("click", (e) => {
-  if (e.target.closest("button")) return;
-  if (video.muted) {
-    video.muted = false;
-    video.volume = 1.0;
-    document.getElementById("btnMute").textContent = "🔊";
-  }
-  showPlayerOverlays();
-});
-
-window.addEventListener("touchstart", () => { isTouching = true; showPlayerOverlays(); }, { passive: true });
-window.addEventListener("touchmove", () => { isTouching = true; showPlayerOverlays(); }, { passive: true });
-window.addEventListener("touchend", () => { isTouching = false; resetHideTimer(); }, { passive: true });
-window.addEventListener("touchcancel", () => { isTouching = false; resetHideTimer(); }, { passive: true });
-
-channelListEl.addEventListener("touchmove", (e) => {
-  e.stopPropagation();
-  isTouching = true;
-  showPlayerOverlays();
-}, { passive: true });
-
-function isAnyModalOpen() {
-  return document.getElementById("themeModal").style.display === "flex" ||
-         document.getElementById("m3uModal").style.display === "flex";
-}
-
-document.addEventListener("keydown", (e) => {
-  if (isAnyModalOpen()) {
-    if (e.key === "Escape") { closeThemeModal(); closeM3uModal(); }
-    return;
-  }
-  if (document.activeElement === searchBox && e.key !== "Escape") return;
-  showPlayerOverlays();
-
-  const maxIdx = Math.min(visibleChannels.length, displayLimit) - 1;
-  if (e.key === "ArrowDown" && focusedPos < maxIdx) { e.preventDefault(); focusedPos++; updateHighlight(); }
-  else if (e.key === "ArrowUp" && focusedPos > 0) { e.preventDefault(); focusedPos--; updateHighlight(); }
-  else if (e.key === "Enter") { e.preventDefault(); playVisibleIndex(focusedPos); }
-  else if (e.key === "ArrowLeft") { e.preventDefault(); prevChannel(); }
-  else if (e.key === "ArrowRight") { e.preventDefault(); nextChannel(); }
-});
-
-loadSavedTheme();
-renderGroupDropdown();
-renderChannelList();
-if (visibleChannels.length > 0) playVisibleIndex(0);
+  document.getElementById("osdStatus").textContent = "
