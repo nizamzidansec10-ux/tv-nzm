@@ -1,0 +1,230 @@
+:root {
+  --warna-latar: #09090b;
+  --warna-panel: rgba(18, 18, 24, 0.95);
+  --warna-aksen: #e11d48;
+  --warna-teks: #f4f4f5;
+  --warna-redup: #a1a1aa;
+
+  --lebar-sidebar: 310px;
+  --jarak-tepi: 16px;
+  --radius-sudut: 12px;
+  --ukuran-teks: 15px;
+  --rasio-video: contain;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  background: var(--warna-latar);
+  color: var(--warna-teks);
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: var(--ukuran-teks);
+  overflow: hidden;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+input, textarea, select { user-select: text; font-family: inherit; }
+
+#videoContainer { position: relative; width: 100%; height: 100%; background: #000; }
+video { width: 100%; height: 100%; object-fit: var(--rasio-video); cursor: pointer; }
+
+/* INFO CHANNEL (OSD) */
+#osdBanner {
+  position: absolute;
+  z-index: 20;
+  background: var(--warna-panel);
+  border-left: 4px solid var(--warna-aksen);
+  padding: 11px 15px;
+  border-radius: var(--radius-sudut);
+  max-width: 72vw;
+  pointer-events: none;
+  transition: opacity 0.25s ease;
+}
+#osdBanner.hidden { opacity: 0; }
+body.osd-top-right #osdBanner { top: var(--jarak-tepi); right: var(--jarak-tepi); }
+body.osd-top-left #osdBanner { top: var(--jarak-tepi); left: var(--jarak-tepi); }
+body.osd-bottom-left #osdBanner { bottom: 72px; left: var(--jarak-tepi); }
+
+#osdNum { font-size: 0.78em; color: var(--warna-aksen); font-weight: 700; }
+#osdName { font-size: 1.12em; font-weight: 700; margin-top: 2px; }
+#osdStatus { font-size: 0.8em; color: var(--warna-redup); margin-top: 3px; }
+
+/* TOMBOL KONTROL BAWAH */
+#floatingControls {
+  position: absolute;
+  bottom: var(--jarak-tepi);
+  right: var(--jarak-tepi);
+  z-index: 60;
+  display: flex;
+  gap: 6px;
+}
+.pill-btn {
+  background: var(--warna-panel);
+  color: var(--warna-teks);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  padding: 10px 14px;
+  border-radius: 999px;
+  font-size: 0.82em;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* SIDEBAR DAFTAR CHANNEL */
+#sidebar {
+  position: absolute;
+  top: 0;
+  width: var(--lebar-sidebar);
+  max-width: 85vw;
+  height: 100%;
+  background: var(--warna-panel);
+  padding: 14px 12px 72px 12px;
+  display: flex;
+  flex-direction: column;
+  transition: transform 0.24s ease;
+  z-index: 40;
+}
+body.sidebar-left #sidebar { left: 0; border-right: 1px solid rgba(255, 255, 255, 0.14); }
+body.sidebar-left #sidebar.closed { transform: translateX(-105%); pointer-events: none; }
+body.sidebar-right #sidebar { right: 0; border-left: 1px solid rgba(255, 255, 255, 0.14); }
+body.sidebar-right #sidebar.closed { transform: translateX(105%); pointer-events: none; }
+
+.sidebar-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+  gap: 6px;
+}
+.sidebar-header h2 { font-size: 0.96em; }
+.top-btns { display: flex; gap: 5px; }
+.btn-sm {
+  background: #27272a;
+  color: #fff;
+  border: 2px solid transparent;
+  padding: 6px 9px;
+  border-radius: 8px;
+  font-size: 0.78em;
+  font-weight: 700;
+  cursor: pointer;
+}
+.btn-sm.accent { background: var(--warna-aksen); }
+
+#groupBar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 6px;
+  margin-bottom: 8px;
+  scrollbar-width: none;
+}
+#groupBar::-webkit-scrollbar { display: none; }
+
+.group-pill {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--warna-redup);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  padding: 6px 11px;
+  border-radius: 999px;
+  font-size: 0.78em;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.group-pill.active {
+  background: var(--warna-aksen);
+  color: #fff;
+  border-color: var(--warna-aksen);
+}
+.group-del {
+  background: rgba(239, 68, 68, 0.18);
+  color: #fca5a5;
+  border: 1px solid rgba(239, 68, 68, 0.4);
+  padding: 6px 9px;
+  border-radius: 999px;
+  font-size: 0.75em;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+#searchBox {
+  width: 100%;
+  padding: 9px 11px;
+  margin-bottom: 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: #000;
+  color: #fff;
+  font-size: 0.86em;
+}
+
+#channelList { list-style: none; overflow-y: auto; flex: 1; }
+.channel-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 11px;
+  margin-bottom: 6px;
+  border-radius: var(--radius-sudut);
+  background: rgba(255, 255, 255, 0.05);
+  border: 2px solid transparent;
+  cursor: pointer;
+}
+.channel-item .num { font-size: 0.8em; font-weight: 700; color: var(--warna-redup); min-width: 26px; }
+.channel-item .info { overflow: hidden; flex: 1; }
+.channel-item .name { font-size: 0.92em; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.channel-item .group { font-size: 0.72em; color: var(--warna-redup); }
+.channel-item.active { background: rgba(255, 255, 255, 0.12); border-left: 4px solid var(--warna-aksen); }
+.channel-item.active .num { color: var(--warna-aksen); }
+.channel-item.focused { border-color: #fff; background: var(--warna-aksen); color: #fff; }
+
+/* MODAL POPUP */
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.84);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  z-index: 99;
+  padding: 14px;
+}
+.modal-box {
+  background: #18181b;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: var(--radius-sudut);
+  padding: 16px;
+  width: 100%;
+  max-width: 400px;
+  max-height: 88vh;
+  overflow-y: auto;
+}
+.modal-box h3 { margin-bottom: 10px; font-size: 1.05em; }
+.field-label { display: block; font-size: 0.8em; color: var(--warna-redup); margin: 8px 0 4px; }
+.modal-box input[type="text"], .modal-box input[type="url"], .modal-box input[type="file"], .modal-box select, .modal-box input[type="range"], .modal-box textarea {
+  width: 100%;
+  padding: 9px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: #09090b;
+  color: #fff;
+  margin-bottom: 6px;
+  font-size: 0.85em;
+}
+.modal-box input[type="color"] { width: 100%; height: 38px; border: none; background: none; cursor: pointer; margin-bottom: 8px; }
+.modal-box textarea { height: 90px; font-family: monospace; font-size: 0.78em; }
+#m3uFeedback { font-size: 0.8em; color: #fbbf24; margin: 6px 0; display: none; }
+.modal-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 10px; }
+.modal-actions button { padding: 9px 14px; border-radius: 8px; border: none; font-weight: 600; cursor: pointer; }
+.btn-cancel { background: #27272a; color: #fff; }
+.btn-save { background: var(--warna-aksen); color: #fff; }
+
