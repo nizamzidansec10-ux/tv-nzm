@@ -6,7 +6,7 @@
   --warna-redup: #a1a1aa;
 
   --lebar-sidebar: 310px;
-  --jarak-tepi: 16px;
+  --jarak-tepi: 14px;
   --radius-sudut: 12px;
   --ukuran-teks: 15px;
   --rasio-video: contain;
@@ -14,7 +14,7 @@
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
 
-body {
+html, body {
   position: fixed;
   inset: 0;
   width: 100%;
@@ -25,6 +25,7 @@ body {
   font-family: system-ui, -apple-system, sans-serif;
   font-size: var(--ukuran-teks);
   overflow: hidden;
+  overscroll-behavior: none;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
 }
@@ -34,7 +35,6 @@ input, textarea, select { user-select: text; font-family: inherit; }
 #videoContainer { position: relative; width: 100%; height: 100%; background: #000; }
 video { width: 100%; height: 100%; object-fit: var(--rasio-video); cursor: pointer; }
 
-/* INFO CHANNEL (OSD) */
 #osdBanner {
   position: absolute;
   z-index: 20;
@@ -55,32 +55,32 @@ body.osd-bottom-left #osdBanner { bottom: 72px; left: var(--jarak-tepi); }
 #osdName { font-size: 1.12em; font-weight: 700; margin-top: 2px; }
 #osdStatus { font-size: 0.8em; color: var(--warna-redup); margin-top: 3px; }
 
-/* TOMBOL KONTROL BAWAH */
 #floatingControls {
   position: absolute;
   bottom: var(--jarak-tepi);
   right: var(--jarak-tepi);
   z-index: 60;
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 6px;
 }
 .pill-btn {
   background: var(--warna-panel);
   color: var(--warna-teks);
   border: 1px solid rgba(255, 255, 255, 0.3);
-  padding: 10px 14px;
+  padding: 9px 12px;
   border-radius: 999px;
   font-size: 0.82em;
   font-weight: 600;
   cursor: pointer;
 }
 
-/* SIDEBAR DAFTAR CHANNEL */
 #sidebar {
   position: absolute;
   top: 0;
   width: var(--lebar-sidebar);
-  max-width: 85vw;
+  max-width: 86vw;
   height: 100%;
   background: var(--warna-panel);
   padding: 14px 12px 72px 12px;
@@ -88,6 +88,7 @@ body.osd-bottom-left #osdBanner { bottom: 72px; left: var(--jarak-tepi); }
   flex-direction: column;
   transition: transform 0.24s ease;
   z-index: 40;
+  overscroll-behavior: contain;
 }
 body.sidebar-left #sidebar { left: 0; border-right: 1px solid rgba(255, 255, 255, 0.14); }
 body.sidebar-left #sidebar.closed { transform: translateX(-105%); pointer-events: none; }
@@ -115,13 +116,31 @@ body.sidebar-right #sidebar.closed { transform: translateX(105%); pointer-events
 }
 .btn-sm.accent { background: var(--warna-aksen); }
 
+.group-wrapper {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+.grp-nav {
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  border: none;
+  border-radius: 8px;
+  padding: 6px 8px;
+  font-size: 0.75em;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+}
 #groupBar {
   display: flex;
   align-items: center;
   gap: 6px;
   overflow-x: auto;
-  padding-bottom: 6px;
-  margin-bottom: 8px;
+  overscroll-behavior-x: contain;
+  touch-action: pan-x;
+  flex: 1;
   scrollbar-width: none;
 }
 #groupBar::-webkit-scrollbar { display: none; }
@@ -167,7 +186,14 @@ body.sidebar-right #sidebar.closed { transform: translateX(105%); pointer-events
   font-size: 0.86em;
 }
 
-#channelList { list-style: none; overflow-y: auto; flex: 1; }
+#channelList {
+  list-style: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+  flex: 1;
+}
 .channel-item {
   display: flex;
   align-items: center;
@@ -187,7 +213,6 @@ body.sidebar-right #sidebar.closed { transform: translateX(105%); pointer-events
 .channel-item.active .num { color: var(--warna-aksen); }
 .channel-item.focused { border-color: #fff; background: var(--warna-aksen); color: #fff; }
 
-/* MODAL POPUP */
 .modal-overlay {
   position: fixed;
   inset: 0;
@@ -227,4 +252,3 @@ body.sidebar-right #sidebar.closed { transform: translateX(105%); pointer-events
 .modal-actions button { padding: 9px 14px; border-radius: 8px; border: none; font-weight: 600; cursor: pointer; }
 .btn-cancel { background: #27272a; color: #fff; }
 .btn-save { background: var(--warna-aksen); color: #fff; }
-
