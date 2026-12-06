@@ -3,56 +3,130 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>TV Pribadi</title>
+  <title>TV NZMA</title>
   <link rel="stylesheet" href="style.css" />
   <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
 </head>
-<body class="sidebar-left osd-top-right">
+<body>
 
-  <main id="videoContainer">
-    <video id="videoPlayer" playsinline autoplay preload="auto"></video>
+  <div id="appShell">
+    <!-- BAGIAN ATAS: PEMUTAR VIDEO -->
+    <section id="playerSection">
+      <video id="videoPlayer" playsinline autoplay preload="auto"></video>
 
-    <div id="osdBanner">
-      <div id="osdNum">CH 01</div>
-      <div id="osdName">Memuat Siaran...</div>
-      <div id="osdStatus">Menghubungkan...</div>
+      <button type="button" id="btnUnlock" class="unlock-fab" onclick="toggleLock()" title="Buka Kunci Layar">🔒 Layar Terkunci (Ketuk)</button>
+
+      <div id="playerHeaderOverlay" class="player-overlay">
+        <div class="osd-info">
+          <span id="osdBadge">LIVE</span>
+          <span id="osdChannelName">Memuat Siaran...</span>
+          <span id="osdStatus">Menghubungkan...</span>
+        </div>
+        <button type="button" class="circle-icon-btn sm" onclick="hidePlayerOverlays()" title="Sembunyikan Tombol">✕</button>
+      </div>
+
+      <div id="playerControls" class="player-overlay">
+        <button type="button" class="circle-icon-btn" id="btnLock" onclick="toggleLock()" title="Kunci Layar">🔒</button>
+        <button type="button" class="circle-icon-btn" id="btnMute" onclick="toggleMute()" title="Suara">🔊</button>
+        <button type="button" class="circle-icon-btn" onclick="prevChannel()" title="Channel Sebelumnya">⏮</button>
+        <button type="button" class="play-main-btn" id="btnPlayPause" onclick="togglePlayPause()" title="Putar / Jeda">⏸</button>
+        <button type="button" class="circle-icon-btn" onclick="nextChannel()" title="Channel Berikutnya">⏭</button>
+        <button type="button" class="circle-icon-btn" onclick="openThemeModal()" title="Atur Warna & Tampilan">⚙️</button>
+        <button type="button" class="circle-icon-btn" id="btnFullscreen" onclick="toggleFullscreenMode()" title="Layar Penuh">⛶</button>
+      </div>
+    </section>
+
+    <!-- BAGIAN TENGAH: HEADER APLIKASI & TEKS BERJALAN -->
+    <header id="controlBar">
+      <div class="brand-wrap">
+        <div class="brand-logo">📺</div>
+        <span class="brand-title">TV NZMA</span>
+        <span class="brand-ver">V.1.0</span>
+      </div>
+      <div class="header-actions">
+        <button type="button" class="hdr-btn" onclick="toggleSearch()" title="Cari Channel">🔍</button>
+        <button type="button" class="hdr-btn" onclick="openM3uModal()" title="Tambah Playlist M3U">➕</button>
+        <button type="button" class="hdr-btn" onclick="openThemeModal()" title="Edit Warna Background">🎨</button>
+        <button type="button" class="hdr-btn" onclick="syncGroups()" title="Perbarui Playlist">🔄</button>
+      </div>
+    </header>
+
+    <div id="tickerBar">
+      <div id="tickerTrack">
+        <span id="tickerText">Selamat datang di TV NZMA • Ketuk ikon 🎨 atau ⚙️ untuk mengganti warna background tampilan sesuai seleramu.</span>
+      </div>
     </div>
 
-    <div id="floatingControls">
-      <button type="button" class="pill-btn" onclick="prevChannel()" title="Channel Sebelumnya">⏮</button>
-      <button type="button" class="pill-btn" onclick="nextChannel()" title="Channel Berikutnya">⏭</button>
-      <button type="button" class="pill-btn" id="qualityBtn" onclick="cycleQuality()">⚡ Auto</button>
-      <button type="button" class="pill-btn" id="layoutBtn" onclick="openLayoutModal()">🎨 Layout</button>
-      <button type="button" class="pill-btn" id="menuBtn" onclick="toggleSidebar()">☰ Channel</button>
+    <!-- BAGIAN KATEGORI & PENCARIAN -->
+    <div id="filterSection">
+      <div id="searchWrap" class="hidden">
+        <input type="text" id="searchBox" placeholder="🔍 Ketik nama saluran..." oninput="renderChannelList()" />
+      </div>
+      <div class="group-row">
+        <div class="select-pill-wrap">
+          <select id="groupSelect" onchange="onGroupSelectChange()"></select>
+        </div>
+        <button type="button" id="btnDelGroup" class="del-group-btn hidden" onclick="deleteActiveGroup()" title="Hapus Grup Ini">🗑️</button>
+      </div>
     </div>
 
-    <aside id="sidebar">
-      <div class="sidebar-header">
-        <h2>📺 TV (<span id="totalCount">0</span>)</h2>
-        <div class="top-btns">
-          <button type="button" class="btn-sm" onclick="openLayoutModal()" title="Atur Layout">🎨</button>
-          <button type="button" id="syncBtn" class="btn-sm" onclick="syncGroups()" title="Update Grup">🔄</button>
-          <button type="button" id="addBtn" class="btn-sm accent" onclick="openM3uModal()">+ Grup M3U</button>
+    <!-- BAGIAN BAWAH: DAFTAR KARTU CHANNEL -->
+    <ul id="channelList"></ul>
+  </div>
+
+  <!-- MODAL 1: EDITOR WARNA BACKGROUND & TAMPILAN -->
+  <div id="themeModal" class="modal-overlay">
+    <div class="modal-box">
+      <h3>🎨 Edit Warna Background & Tampilan</h3>
+
+      <label class="field-label">Pilih Tema Warna Cepat</label>
+      <div class="preset-row">
+        <button type="button" class="preset-chip" style="background:#062411;border-color:#34d399" onclick="applyPreset('green')">Hijau</button>
+        <button type="button" class="preset-chip" style="background:#09090b;border-color:#e11d48" onclick="applyPreset('amoled')">Hitam</button>
+        <button type="button" class="preset-chip" style="background:#08162b;border-color:#38bdf8" onclick="applyPreset('blue')">Biru</button>
+        <button type="button" class="preset-chip" style="background:#260812;border-color:#fb7185" onclick="applyPreset('red')">Marun</button>
+        <button type="button" class="preset-chip" style="background:#190a2e;border-color:#c084fc" onclick="applyPreset('purple')">Ungu</button>
+      </div>
+
+      <div class="color-grid">
+        <div>
+          <label class="field-label">Warna Background Utama</label>
+          <input type="color" id="cfgBgMain" value="#062411" oninput="previewTheme()" />
+        </div>
+        <div>
+          <label class="field-label">Warna Kartu Channel</label>
+          <input type="color" id="cfgBgCard" value="#113b20" oninput="previewTheme()" />
+        </div>
+        <div>
+          <label class="field-label">Warna Tombol & Garis Aktif</label>
+          <input type="color" id="cfgAccent" value="#34d399" oninput="previewTheme()" />
         </div>
       </div>
 
-      <div class="group-wrapper">
-        <button type="button" class="grp-nav" onclick="scrollGroups(-140)">◀</button>
-        <div id="groupBar"></div>
-        <button type="button" class="grp-nav" onclick="scrollGroups(140)">▶</button>
+      <label class="field-label">Rasio Layar Video</label>
+      <select id="cfgVideoFit" onchange="previewTheme()">
+        <option value="contain">Normal (Utuh sesuai rasio asli)</option>
+        <option value="cover">Zoom Penuh (Potong pinggir)</option>
+        <option value="fill">Stretch (Tarik penuh kotak)</option>
+      </select>
+
+      <label class="field-label">Teks Berjalan (Running Text)</label>
+      <input type="text" id="cfgTicker" placeholder="Tulis teks berjalan di sini..." oninput="previewTheme()" />
+
+      <div class="modal-actions">
+        <button type="button" class="btn-cancel" onclick="resetTheme()">Reset</button>
+        <button type="button" class="btn-save" onclick="saveTheme()">Simpan & Tutup</button>
       </div>
+    </div>
+  </div>
 
-      <input type="text" id="searchBox" placeholder="🔍 Cari channel di grup ini..." oninput="renderChannelList()" />
-      <ul id="channelList"></ul>
-    </aside>
-  </main>
-
+  <!-- MODAL 2: TAMBAH GRUP M3U / M3U8 -->
   <div id="m3uModal" class="modal-overlay">
     <div class="modal-box">
-      <h3>➕ Tambah Grup Playlist Baru</h3>
+      <h3>➕ Tambah Playlist / Saluran</h3>
       <label class="field-label">Nama Grup (Opsional)</label>
       <input type="text" id="m3uGroupName" placeholder="Misal: TV Indo, Olahraga, Berita..." />
-      <label class="field-label">1. Tempel Link Playlist (.m3u)</label>
+      <label class="field-label">1. Tempel Link Playlist (.m3u / .m3u8)</label>
       <input type="url" id="m3uUrlInput" placeholder="https://iptv-org.github.io/iptv/countries/id.m3u" />
       <label class="field-label">2. Atau Pilih File dari HP</label>
       <input type="file" id="m3uFileInput" accept=".m3u,.m3u8,.txt" onchange="handleFileUpload(event)" />
@@ -62,37 +136,6 @@
       <div class="modal-actions">
         <button type="button" class="btn-cancel" onclick="closeM3uModal()">Batal</button>
         <button type="button" class="btn-save" onclick="addNewGroup()">Buat Grup</button>
-      </div>
-    </div>
-  </div>
-
-  <div id="layoutModal" class="modal-overlay">
-    <div class="modal-box">
-      <h3>🎨 Atur Tata Letak (Live)</h3>
-      <label class="field-label">Posisi Daftar Channel</label>
-      <select id="cfgSidebarPos" onchange="previewLayout()">
-        <option value="sidebar-left">Samping Kiri</option>
-        <option value="sidebar-right">Samping Kanan</option>
-      </select>
-      <label class="field-label">Lebar Daftar Channel (<span id="lblWidth">310</span>px)</label>
-      <input type="range" id="cfgSidebarWidth" min="220" max="440" step="10" value="310" oninput="previewLayout()" />
-      <label class="field-label">Posisi Info Channel (OSD)</label>
-      <select id="cfgOsdPos" onchange="previewLayout()">
-        <option value="osd-top-right">Pojok Kanan Atas</option>
-        <option value="osd-top-left">Pojok Kiri Atas</option>
-        <option value="osd-bottom-left">Pojok Kiri Bawah</option>
-      </select>
-      <label class="field-label">Rasio Layar Video</label>
-      <select id="cfgVideoFit" onchange="previewLayout()">
-        <option value="contain">Normal (Utuh sesuai rasio asli)</option>
-        <option value="cover">Zoom Penuh (Potong pinggir)</option>
-        <option value="fill">Stretch (Tarik penuh layar)</option>
-      </select>
-      <label class="field-label">Warna Tema Utama</label>
-      <input type="color" id="cfgAccentColor" value="#e11d48" oninput="previewLayout()" />
-      <div class="modal-actions">
-        <button type="button" class="btn-cancel" onclick="resetLayout()">Reset</button>
-        <button type="button" class="btn-save" onclick="saveLayout()">Simpan & Tutup</button>
       </div>
     </div>
   </div>
