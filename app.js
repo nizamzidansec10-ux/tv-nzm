@@ -318,4 +318,38 @@ function playVisibleIndex(pos) {
     hls.on(Hls.Events.ERROR, (_, data) => {
       if (!data.fatal) { if (hasStartedPlaying && data.details === Hls.ErrorDetails.BUFFER_STALLED_ERROR && hls) hls.startLoad(); return; }
       clearTimeout(connectWatchdog);
-      if (!hasStartedPlaying) { document.getElementById("osdStatus").textContent = "⚠️ Dikunci server / 
+      if (!hasStartedPlaying) { document.getElementById("osdStatus").textContent = "⚠️ Dikunci server / link mati"; destroyHls(); return; }
+      if (data.type === Hls.ErrorTypes.NETWORK_ERROR && netRetryCount < 1) { netRetryCount++; document.getElementById("osdStatus").textContent = "🔄 Menyambung ulang..."; hls.startLoad(); }
+      else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) hls.recoverMediaError();
+      else { document.getElementById("osdStatus").textContent = "⚠️ Koneksi terputus"; destroyHls(); }
+    });
+  } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
+    video.src = ch.url;
+    video.onloadedmetadata = () => { hasStartedPlaying = true; clearTimeout(connectWatchdog); video.play(); document.getElementById("osdStatus").textContent = "● LIVE"; resetHideTimer(); };
+  }
+}
+
+video.addEventListener("playing", () => { hasStartedPlaying = true; clearTimeout(connectWatchdog); document.getElementById("osdStatus").textContent = "● LIVE"; });
+playerSection.addEventListener("click", (e) => { if (!e.target.closest("button")) { if (video.muted) { video.muted = false; video.volume = 1.0; document.getElementById("btnMute").textContent = "🔊"; } showPlayerOverlays(); } });
+window.addEventListener("touchstart", () => { isTouching = true; showPlayerOverlays(); }, { passive: true });
+window.addEventListener("touchmove", () => { isTouching = true; showPlayerOverlays(); }, { passive: true });
+window.addEventListener("touchend", () => { isTouching = false; resetHideTimer(); }, { passive: true });
+channelListEl.addEventListener("touchmove", (e) => { e.stopPropagation(); isTouching = true; showPlayerOverlays(); }, { passive: true });
+
+function isAnyModalOpen() { return document.getElementById("themeModal").style.display === "flex" || document.getElementById("m3uModal").style.display === "flex"; }
+document.addEventListener("keydown", (e) => {
+  if (isAnyModalOpen()) { if (e.key === "Escape") { closeThemeModal(); closeM3uModal(); } return; }
+  if (document.activeElement === searchBox && e.key !== "Escape") return;
+  showPlayerOverlays();
+  const maxIdx = Math.min(visibleChannels.length, displayLimit) - 1;
+  if (e.key === "ArrowDown" && focusedPos < maxIdx) { e.preventDefault(); focusedPos++; updateHighlight(); }
+  else if (e.key === "ArrowUp" && focusedPos > 0) { e.preventDefault(); focusedPos--; updateHighlight(); }
+  else if (e.key === "Enter") { e.preventDefault(); playVisibleIndex(focusedPos); }
+  else if (e.key === "ArrowLeft") { e.preventDefault(); prevChannel(); }
+  else if (e.key === "ArrowRight") { e.preventDefault(); nextChannel(); }
+});
+
+loadSavedTheme();
+renderGroupDropdown();
+renderChannelList();
+if (visibleChannels.length > 0) playVisibleIndex(0);
