@@ -23,9 +23,11 @@ try {
 
 let activeGroupId = "all";
 let visibleChannels = [];
+let displayLimit = 80;
 let currentChannelUrl = "";
 let focusedPos = 0;
-let hls = null, hideTimer = null, isTouching = false, isScreenLocked = false;
+let qualityMode = "auto";
+let hls = null, hideTimer = null, isTouching = false, isScreenLocked = false, netRetryCount = 0;
 
 const video = document.getElementById("videoPlayer");
 const playerSection = document.getElementById("playerSection");
@@ -34,11 +36,37 @@ const playerControls = document.getElementById("playerControls");
 const groupSelect = document.getElementById("groupSelect");
 const channelListEl = document.getElementById("channelList");
 const searchBox = document.getElementById("searchBox");
+const osdBadge = document.getElementById("osdBadge");
 
 const ICON_EXPAND = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>`;
 const ICON_SHRINK = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"/></svg>`;
 
 document.getElementById("btnFullscreen").innerHTML = ICON_EXPAND;
+
+// Ketuk badge LIVE di pojok kiri atas video untuk ganti mode hemat/HD
+osdBadge.style.cursor = "pointer";
+osdBadge.title = "Ketuk untuk ubah kualitas (Auto / Hemat / HD)";
+osdBadge.addEventListener("click", (e) => {
+  e.stopPropagation();
+  cycleQuality();
+});
+
+function cycleQuality() {
+  if (qualityMode === "auto") {
+    qualityMode = "low";
+    osdBadge.textContent = "HEMAT";
+    if (hls) hls.currentLevel = 0;
+  } else if (qualityMode === "low") {
+    qualityMode = "high";
+    osdBadge.textContent = "HD";
+    if (hls && hls.levels && hls.levels.length) hls.currentLevel = hls.levels.length - 1;
+  } else {
+    qualityMode = "auto";
+    osdBadge.textContent = "LIVE";
+    if (hls) hls.currentLevel = -1;
+  }
+  showPlayerOverlays();
+}
 
 // === 1. EDITOR WARNA BACKGROUND & TEMA ===
 const defaultTheme = {
@@ -46,7 +74,7 @@ const defaultTheme = {
   bgCard: "#113b20",
   accent: "#34d399",
   videoFit: "contain",
-  ticker: "Selamat datang di TV NZMA • Ketuk ikon 🎨 atau ⚙️ untuk mengganti warna background tampilan sesuai seleramu."
+  ticker: "Selamat datang di TV NZMA • Ketuk badge LIVE untuk mode HEMAT kuota, atau ikon 🎨 untuk ganti warna."
 };
 
 const themePresets = {
@@ -242,7 +270,7 @@ function nextChannel() {
   playVisibleIndex((focusedPos + 1) % total);
 }
 
-// === 3. GRUP, FAVORIT & DAFTAR KARTU CHANNEL ===
+// === 3. GRUP, FAVORIT & DAFTAR KARTU CHANNEL RINGAN ===
 function savePlaylistsToStorage() {
   try {
     const slim = playlists.map(g => ({ ...g, channels: g.channels.slice(0, 400) }));
@@ -261,7 +289,7 @@ function toggleFavorite(ch, e) {
   else favorites.push(ch);
   saveFavorites();
   renderGroupDropdown();
-  renderChannelList();
+  renderChannelList(true);
 }
 
 function renderGroupDropdown() {
@@ -296,6 +324,7 @@ function renderGroupDropdown() {
 function onGroupSelectChange() {
   activeGroupId = groupSelect.value;
   focusedPos = 0;
+  displayLimit = 80;
   renderGroupDropdown();
   renderChannelList();
   showPlayerOverlays();
@@ -304,6 +333,7 @@ function onGroupSelectChange() {
 function deleteActiveGroup() {
   playlists = playlists.filter(g => g.id !== activeGroupId);
   activeGroupId = "all";
+  displayLimit = 80;
   savePlaylistsToStorage();
   renderGroupDropdown();
   renderChannelList();
@@ -313,10 +343,11 @@ function toggleSearch() {
   const wrap = document.getElementById("searchWrap");
   wrap.classList.toggle("hidden");
   if (!wrap.classList.contains("hidden")) searchBox.focus();
-  else { searchBox.value = ""; renderChannelList(); }
+  else { searchBox.value = ""; displayLimit = 80; renderChannelList(); }
 }
 
-function renderChannelList() {
+function renderChannelList(keepLimit = false) {
+  if (!keepLimit) displayLimit = 80;
   const q = searchBox.value.toLowerCase().trim();
   visibleChannels = [];
 
@@ -336,7 +367,7 @@ function renderChannelList() {
   }
 
   const frag = document.createDocumentFragment();
-  const limit = Math.min(visibleChannels.length, 250);
+  const limit = Math.min(visibleChannels.length, displayLimit);
 
   for (let pos = 0; pos < limit; pos++) {
     const ch = visibleChannels[pos];
@@ -351,6 +382,8 @@ function renderChannelList() {
       const img = document.createElement("img");
       img.src = ch.logo;
       img.loading = "lazy";
+      img.decoding = "async";
+      img.referrerPolicy = "no-referrer";
       img.onerror = () => { logoBox.innerHTML = `<span class="ch-logo-fallback">📺<br>TV</span>`; };
       logoBox.appendChild(img);
     } else {
@@ -376,6 +409,18 @@ function renderChannelList() {
     frag.appendChild(li);
   }
 
+  if (visibleChannels.length > limit) {
+    const moreBtn = document.createElement("button");
+    moreBtn.type = "button";
+    moreBtn.style.cssText = "width:100%;padding:12px;border-radius:12px;border:1px solid var(--accent);background:var(--bg-card);color:#fff;font-weight:700;cursor:pointer;margin-top:4px;";
+    moreBtn.textContent = `Muat lebih banyak (${visibleChannels.length - limit} channel lagi)`;
+    moreBtn.onclick = () => {
+      displayLimit += 80;
+      renderChannelList(true);
+    };
+    frag.appendChild(moreBtn);
+  }
+
   channelListEl.innerHTML = "";
   channelListEl.appendChild(frag);
   updateHighlight();
@@ -385,6 +430,7 @@ function updateHighlight() {
   const items = channelListEl.children;
   for (let i = 0; i < items.length; i++) {
     const el = items[i];
+    if (!el.dataset.pos) continue;
     const isFocused = Number(el.dataset.pos) === focusedPos;
     el.classList.toggle("active", el.dataset.url === currentChannelUrl);
     el.classList.toggle("focused", isFocused);
@@ -516,6 +562,7 @@ async function addNewGroup() {
   savePlaylistsToStorage();
   closeM3uModal();
   activeGroupId = newGroup.id;
+  displayLimit = 80;
   renderGroupDropdown();
   renderChannelList();
   if (visibleChannels.length > 0) playVisibleIndex(0);
@@ -539,12 +586,24 @@ async function syncGroups() {
   document.getElementById("osdStatus").textContent = "● LIVE";
 }
 
-// === 5. PEMUTAR HLS & DETEKSI SENTUHAN / REMOTE ===
+// === 5. PEMUTAR HLS FAST-START (ANTI BUFFERING LAMA) ===
+function destroyHls() {
+  if (hls) {
+    try {
+      hls.stopLoad();
+      hls.detachMedia();
+      hls.destroy();
+    } catch (e) {}
+    hls = null;
+  }
+}
+
 function playVisibleIndex(pos) {
   const ch = visibleChannels[pos];
   if (!ch) return;
   focusedPos = pos;
   currentChannelUrl = ch.url;
+  netRetryCount = 0;
 
   if (window.AndroidBridge && window.AndroidBridge.setHeaders) {
     window.AndroidBridge.setHeaders(ch.referer || "", ch.userAgent || "");
@@ -552,17 +611,37 @@ function playVisibleIndex(pos) {
 
   updateHighlight();
   document.getElementById("osdChannelName").textContent = ch.name;
-  document.getElementById("osdStatus").textContent = "Menghubungkan...";
+  document.getElementById("osdStatus").textContent = "Memuat cepat...";
   showPlayerOverlays();
 
-  if (hls) { hls.destroy(); hls = null; }
-  video.pause(); video.removeAttribute("src"); video.load();
+  destroyHls();
+  video.pause();
+  video.removeAttribute("src");
 
   if (Hls.isSupported()) {
-    hls = new Hls({ enableWorker: true, lowLatencyMode: false, startLevel: 0, maxBufferLength: 25 });
+    hls = new Hls({
+      enableWorker: true,
+      lowLatencyMode: false,
+      startLevel: 0,
+      startFragPrefetch: true,
+      maxBufferLength: 6,
+      maxMaxBufferLength: 14,
+      backBufferLength: 4,
+      abrEwmaDefaultEstimate: 350000,
+      manifestLoadingTimeOut: 6000,
+      manifestLoadingMaxRetry: 1,
+      levelLoadingTimeOut: 6000,
+      fragLoadingTimeOut: 8000,
+      fragLoadingMaxRetry: 2
+    });
+
     hls.loadSource(ch.url);
     hls.attachMedia(video);
+
     hls.on(Hls.Events.MANIFEST_PARSED, () => {
+      if (qualityMode === "low") hls.currentLevel = 0;
+      else if (qualityMode === "high" && hls.levels.length) hls.currentLevel = hls.levels.length - 1;
+
       video.muted = false;
       video.play().catch(() => { video.muted = true; video.play(); });
       document.getElementById("btnPlayPause").textContent = "⏸";
@@ -570,8 +649,26 @@ function playVisibleIndex(pos) {
       document.getElementById("osdStatus").textContent = "● LIVE";
       resetHideTimer();
     });
+
     hls.on(Hls.Events.ERROR, (_, data) => {
-      if (data.fatal) document.getElementById("osdStatus").textContent = "⚠️ Link mati / terblokir";
+      if (!data.fatal) {
+        if (data.details === Hls.ErrorDetails.BUFFER_STALLED_ERROR && hls) {
+          document.getElementById("osdStatus").textContent = "⏳ Menyesuaikan...";
+          hls.startLoad();
+        }
+        return;
+      }
+
+      if (data.type === Hls.ErrorTypes.NETWORK_ERROR && netRetryCount < 1) {
+        netRetryCount++;
+        document.getElementById("osdStatus").textContent = "🔄 Menyambung ulang...";
+        hls.startLoad();
+      } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+        hls.recoverMediaError();
+      } else {
+        document.getElementById("osdStatus").textContent = "⚠️ Link mati / server sibuk";
+        destroyHls();
+      }
     });
   } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
     video.src = ch.url;
@@ -582,6 +679,14 @@ function playVisibleIndex(pos) {
     };
   }
 }
+
+video.addEventListener("waiting", () => {
+  if (hls) document.getElementById("osdStatus").textContent = "⏳ Buffering...";
+});
+
+video.addEventListener("playing", () => {
+  document.getElementById("osdStatus").textContent = "● LIVE";
+});
 
 playerSection.addEventListener("click", (e) => {
   if (e.target.closest("button")) return;
@@ -617,7 +722,7 @@ document.addEventListener("keydown", (e) => {
   if (document.activeElement === searchBox && e.key !== "Escape") return;
   showPlayerOverlays();
 
-  const maxIdx = Math.min(visibleChannels.length, 250) - 1;
+  const maxIdx = Math.min(visibleChannels.length, displayLimit) - 1;
   if (e.key === "ArrowDown" && focusedPos < maxIdx) { e.preventDefault(); focusedPos++; updateHighlight(); }
   else if (e.key === "ArrowUp" && focusedPos > 0) { e.preventDefault(); focusedPos--; updateHighlight(); }
   else if (e.key === "Enter") { e.preventDefault(); playVisibleIndex(focusedPos); }
