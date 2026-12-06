@@ -84,7 +84,24 @@ function resetLayout() {
 function openLayoutModal() { clearTimeout(hideTimer); document.getElementById("layoutModal").style.display = "flex"; }
 function closeLayoutModal() { document.getElementById("layoutModal").style.display = "none"; resetHideTimer(); }
 
-// === 2. MANAJEMEN GRUP PLAYLIST ===
+// === 2. MANAJEMEN GRUP & GESER KIRI-KANAN ===
+function scrollGroups(offset) {
+  groupBar.scrollBy({ left: offset, behavior: "smooth" });
+  resetHideTimer();
+}
+
+function prevChannel() {
+  if (!visibleChannels.length) return;
+  const total = visibleChannels.length;
+  playVisibleIndex((focusedPos - 1 + total) % total);
+}
+
+function nextChannel() {
+  if (!visibleChannels.length) return;
+  const total = visibleChannels.length;
+  playVisibleIndex((focusedPos + 1) % total);
+}
+
 function savePlaylistsToStorage() {
   try {
     const slim = playlists.map(g => ({ ...g, channels: g.channels.slice(0, 400) }));
@@ -310,7 +327,7 @@ async function syncGroups() {
   showOSD(0, "Selesai", "Daftar channel berhasil diperbarui");
 }
 
-// === 4. PEMUTAR VIDEO, SENTUH LAYAR & REMOTE TV ===
+// === 4. PEMUTAR VIDEO, ANTI-REFRESH & REMOTE TV ===
 function cycleQuality() {
   const btn = document.getElementById("qualityBtn");
   if (qualityMode === "auto") { qualityMode = "low"; btn.textContent = "🐢 Hemat"; if (hls) hls.currentLevel = 0; }
@@ -351,11 +368,20 @@ function playVisibleIndex(pos) {
   }
 }
 
-// Ketuk layar video di HP untuk buka/tutup daftar channel & nyalakan suara
 video.addEventListener("click", () => {
   if (video.muted) { video.muted = false; video.volume = 1.0; }
   toggleSidebar();
 });
+
+channelListEl.addEventListener("touchmove", (e) => {
+  e.stopPropagation();
+  resetHideTimer();
+}, { passive: true });
+
+groupBar.addEventListener("touchmove", (e) => {
+  e.stopPropagation();
+  resetHideTimer();
+}, { passive: true });
 
 function showOSD(idx, name, status) {
   document.getElementById("osdNum").textContent = `CH ${String(idx + 1).padStart(2, "0")}`;
@@ -383,7 +409,6 @@ function resetHideTimer() {
   }, 6000);
 }
 
-// Kontrol Remote Android TV (D-Pad)
 document.addEventListener("keydown", (e) => {
   if (isAnyModalOpen()) {
     if (e.key === "Escape") { closeM3uModal(); closeLayoutModal(); }
@@ -399,14 +424,11 @@ document.addEventListener("keydown", (e) => {
     else if (e.key === "Enter") { e.preventDefault(); playVisibleIndex(focusedPos); closeSidebar(); }
     else if (e.key === "ArrowRight" || e.key === "Escape") { e.preventDefault(); closeSidebar(); }
   } else {
-    if (e.key === "ArrowLeft" || e.key === "Enter") { e.preventDefault(); openSidebar(); }
-    else if (e.key === "ArrowUp" && maxIdx >= 0) {
-      e.preventDefault();
-      playVisibleIndex((focusedPos - 1 + (maxIdx + 1)) % (maxIdx + 1));
-    } else if (e.key === "ArrowDown" && maxIdx >= 0) {
-      e.preventDefault();
-      playVisibleIndex((focusedPos + 1) % (maxIdx + 1));
-    }
+    if (e.key === "ArrowLeft") { e.preventDefault(); prevChannel(); }
+    else if (e.key === "ArrowRight") { e.preventDefault(); nextChannel(); }
+    else if (e.key === "Enter") { e.preventDefault(); openSidebar(); }
+    else if (e.key === "ArrowUp" && maxIdx >= 0) { e.preventDefault(); prevChannel(); }
+    else if (e.key === "ArrowDown" && maxIdx >= 0) { e.preventDefault(); nextChannel(); }
   }
 });
 
@@ -414,4 +436,3 @@ loadSavedLayout();
 renderGroupBar();
 renderChannelList();
 if (visibleChannels.length > 0) playVisibleIndex(0);
-
