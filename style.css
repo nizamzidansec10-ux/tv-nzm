@@ -20,7 +20,7 @@ html, body {
   width: 100%;
   height: 100vh;
   height: 100dvh;
-  background: var(--warna-latar);
+  background: #000;
   color: var(--warna-teks);
   font-family: system-ui, -apple-system, sans-serif;
   font-size: var(--ukuran-teks);
@@ -44,7 +44,7 @@ video { width: 100%; height: 100%; object-fit: var(--rasio-video); cursor: point
   border-radius: var(--radius-sudut);
   max-width: 72vw;
   pointer-events: none;
-  transition: opacity 0.25s ease;
+  transition: opacity 0.3s ease;
 }
 #osdBanner.hidden { opacity: 0; }
 body.osd-top-right #osdBanner { top: var(--jarak-tepi); right: var(--jarak-tepi); }
@@ -64,7 +64,13 @@ body.osd-bottom-left #osdBanner { bottom: 72px; left: var(--jarak-tepi); }
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 6px;
+  transition: opacity 0.3s ease;
 }
+#floatingControls.hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
 .pill-btn {
   background: var(--warna-panel);
   color: var(--warna-teks);
