@@ -19,6 +19,8 @@
     </div>
 
     <div id="floatingControls">
+      <button type="button" class="pill-btn" onclick="prevChannel()" title="Channel Sebelumnya">⏮</button>
+      <button type="button" class="pill-btn" onclick="nextChannel()" title="Channel Berikutnya">⏭</button>
       <button type="button" class="pill-btn" id="qualityBtn" onclick="cycleQuality()">⚡ Auto</button>
       <button type="button" class="pill-btn" id="layoutBtn" onclick="openLayoutModal()">🎨 Layout</button>
       <button type="button" class="pill-btn" id="menuBtn" onclick="toggleSidebar()">☰ Channel</button>
@@ -34,33 +36,29 @@
         </div>
       </div>
 
-      <!-- BARIS TAB GRUP / FOLDER PLAYLIST -->
-      <div id="groupBar"></div>
+      <div class="group-wrapper">
+        <button type="button" class="grp-nav" onclick="scrollGroups(-140)">◀</button>
+        <div id="groupBar"></div>
+        <button type="button" class="grp-nav" onclick="scrollGroups(140)">▶</button>
+      </div>
 
       <input type="text" id="searchBox" placeholder="🔍 Cari channel di grup ini..." oninput="renderChannelList()" />
       <ul id="channelList"></ul>
     </aside>
   </main>
 
-  <!-- POPUP TAMBAH GRUP PLAYLIST BARU -->
   <div id="m3uModal" class="modal-overlay">
     <div class="modal-box">
       <h3>➕ Tambah Grup Playlist Baru</h3>
-
       <label class="field-label">Nama Grup (Opsional)</label>
       <input type="text" id="m3uGroupName" placeholder="Misal: TV Indo, Olahraga, Berita..." />
-
       <label class="field-label">1. Tempel Link Playlist (.m3u)</label>
       <input type="url" id="m3uUrlInput" placeholder="https://iptv-org.github.io/iptv/countries/id.m3u" />
-
       <label class="field-label">2. Atau Pilih File dari HP</label>
       <input type="file" id="m3uFileInput" accept=".m3u,.m3u8,.txt" onchange="handleFileUpload(event)" />
-
       <label class="field-label">3. Atau Tempel Teks #EXTM3U</label>
       <textarea id="m3uTextInput" placeholder="Tempel teks #EXTM3U di sini..."></textarea>
-
       <div id="m3uFeedback"></div>
-
       <div class="modal-actions">
         <button type="button" class="btn-cancel" onclick="closeM3uModal()">Batal</button>
         <button type="button" class="btn-save" onclick="addNewGroup()">Buat Grup</button>
@@ -68,37 +66,30 @@
     </div>
   </div>
 
-  <!-- POPUP EDITOR LAYOUT LIVE -->
   <div id="layoutModal" class="modal-overlay">
     <div class="modal-box">
       <h3>🎨 Atur Tata Letak (Live)</h3>
-
       <label class="field-label">Posisi Daftar Channel</label>
       <select id="cfgSidebarPos" onchange="previewLayout()">
         <option value="sidebar-left">Samping Kiri</option>
         <option value="sidebar-right">Samping Kanan</option>
       </select>
-
       <label class="field-label">Lebar Daftar Channel (<span id="lblWidth">310</span>px)</label>
       <input type="range" id="cfgSidebarWidth" min="220" max="440" step="10" value="310" oninput="previewLayout()" />
-
       <label class="field-label">Posisi Info Channel (OSD)</label>
       <select id="cfgOsdPos" onchange="previewLayout()">
         <option value="osd-top-right">Pojok Kanan Atas</option>
         <option value="osd-top-left">Pojok Kiri Atas</option>
         <option value="osd-bottom-left">Pojok Kiri Bawah</option>
       </select>
-
       <label class="field-label">Rasio Layar Video</label>
       <select id="cfgVideoFit" onchange="previewLayout()">
         <option value="contain">Normal (Utuh sesuai rasio asli)</option>
         <option value="cover">Zoom Penuh (Potong pinggir)</option>
         <option value="fill">Stretch (Tarik penuh layar)</option>
       </select>
-
       <label class="field-label">Warna Tema Utama</label>
       <input type="color" id="cfgAccentColor" value="#e11d48" oninput="previewLayout()" />
-
       <div class="modal-actions">
         <button type="button" class="btn-cancel" onclick="resetLayout()">Reset</button>
         <button type="button" class="btn-save" onclick="saveLayout()">Simpan & Tutup</button>
@@ -109,4 +100,3 @@
   <script src="app.js"></script>
 </body>
 </html>
-
