@@ -27,6 +27,8 @@ const sidebar = document.getElementById("sidebar");
 const groupBar = document.getElementById("groupBar");
 const channelListEl = document.getElementById("channelList");
 const searchBox = document.getElementById("searchBox");
+const floatingControls = document.getElementById("floatingControls");
+const osdBanner = document.getElementById("osdBanner");
 
 // === 1. LIVE EDITOR LAYOUT ===
 const defaultLayout = {
@@ -87,7 +89,7 @@ function closeLayoutModal() { document.getElementById("layoutModal").style.displ
 // === 2. MANAJEMEN GRUP & GESER KIRI-KANAN ===
 function scrollGroups(offset) {
   groupBar.scrollBy({ left: offset, behavior: "smooth" });
-  resetHideTimer();
+  showControls();
 }
 
 function prevChannel() {
@@ -144,6 +146,7 @@ function selectGroup(groupId) {
   focusedPos = 0;
   renderGroupBar();
   renderChannelList();
+  showControls();
 }
 
 function deleteActiveGroup() {
@@ -182,7 +185,12 @@ function renderChannelList() {
     li.dataset.url = ch.url;
     const subLabel = activeGroupId === "all" ? ch.parentGroup : (ch.group || "");
     li.innerHTML = `<span class="num">${String(pos + 1).padStart(2, "0")}</span><div class="info"><div class="name">${ch.name}</div>${subLabel ? `<div class="group">${subLabel}</div>` : ""}</div>`;
-    li.onclick = () => { focusedPos = pos; playVisibleIndex(pos); closeSidebar(); };
+    li.onclick = () => {
+      tryEnterFullscreen();
+      focusedPos = pos;
+      playVisibleIndex(pos);
+      closeSidebar(true);
+    };
     frag.appendChild(li);
   }
 
@@ -202,7 +210,7 @@ function updateHighlight() {
   }
 }
 
-// === 3. PARSER & TAMBAH GRUP BARU (M3U & M3U8 SATUAN) ===
+// === 3. PARSER & TAMBAH GRUP BARU ===
 function normalizeUrl(raw) {
   let u = raw.trim().replace(/^https?:\/\//i, (m) => m.toLowerCase());
   if (!/^https?:\/\//i.test(u)) u = "https://" + u;
@@ -355,12 +363,20 @@ async function syncGroups() {
   showOSD(0, "Selesai", "Daftar channel berhasil diperbarui");
 }
 
-// === 4. PEMUTAR VIDEO, ANTI-REFRESH & REMOTE TV ===
+// === 4. PEMUTAR VIDEO, FULLSCREEN & AUTO-HIDE 3 DETIK ===
+function tryEnterFullscreen() {
+  const el = document.documentElement;
+  if (!document.fullscreenElement && el.requestFullscreen) {
+    el.requestFullscreen().catch(() => {});
+  }
+}
+
 function cycleQuality() {
   const btn = document.getElementById("qualityBtn");
   if (qualityMode === "auto") { qualityMode = "low"; btn.textContent = "🐢 Hemat"; if (hls) hls.currentLevel = 0; }
   else if (qualityMode === "low") { qualityMode = "high"; btn.textContent = "🔥 HD"; if (hls && hls.levels.length) hls.currentLevel = hls.levels.length - 1; }
   else { qualityMode = "auto"; btn.textContent = "⚡ Auto"; if (hls) hls.currentLevel = -1; }
+  showControls();
 }
 
 function playVisibleIndex(pos) {
@@ -386,19 +402,31 @@ function playVisibleIndex(pos) {
       video.muted = false;
       video.play().catch(() => { video.muted = true; video.play(); });
       document.getElementById("osdStatus").textContent = "● LIVE";
+      resetHideTimer();
     });
     hls.on(Hls.Events.ERROR, (_, data) => {
       if (data.fatal) document.getElementById("osdStatus").textContent = "⚠️ Link mati / terblokir";
     });
   } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
     video.src = ch.url;
-    video.onloadedmetadata = () => { video.play(); document.getElementById("osdStatus").textContent = "● LIVE"; };
+    video.onloadedmetadata = () => {
+      video.play();
+      document.getElementById("osdStatus").textContent = "● LIVE";
+      resetHideTimer();
+    };
   }
 }
 
 video.addEventListener("click", () => {
+  tryEnterFullscreen();
   if (video.muted) { video.muted = false; video.volume = 1.0; }
-  toggleSidebar();
+  const isHidden = floatingControls.classList.contains("hidden");
+  if (isHidden && !isSidebarOpen) {
+    showControls();
+  } else {
+    toggleSidebar();
+    showControls();
+  }
 });
 
 channelListEl.addEventListener("touchmove", (e) => {
@@ -411,16 +439,28 @@ groupBar.addEventListener("touchmove", (e) => {
   resetHideTimer();
 }, { passive: true });
 
+function showControls() {
+  floatingControls.classList.remove("hidden");
+  osdBanner.classList.remove("hidden");
+  resetHideTimer();
+}
+
+function hideControls() {
+  if (isAnyModalOpen() || document.activeElement === searchBox) return;
+  if (isSidebarOpen) closeSidebar(true);
+  osdBanner.classList.add("hidden");
+  floatingControls.classList.add("hidden");
+}
+
 function showOSD(idx, name, status) {
   document.getElementById("osdNum").textContent = `CH ${String(idx + 1).padStart(2, "0")}`;
   document.getElementById("osdName").textContent = name;
   document.getElementById("osdStatus").textContent = status;
-  document.getElementById("osdBanner").classList.remove("hidden");
-  resetHideTimer();
+  showControls();
 }
 
-function openSidebar() { isSidebarOpen = true; sidebar.classList.remove("closed"); updateHighlight(); resetHideTimer(); }
-function closeSidebar() { isSidebarOpen = false; sidebar.classList.add("closed"); searchBox.blur(); resetHideTimer(); }
+function openSidebar() { isSidebarOpen = true; sidebar.classList.remove("closed"); updateHighlight(); showControls(); }
+function closeSidebar(skipTimer = false) { isSidebarOpen = false; sidebar.classList.add("closed"); searchBox.blur(); if (!skipTimer) resetHideTimer(); }
 function toggleSidebar() { isSidebarOpen ? closeSidebar() : openSidebar(); }
 
 function isAnyModalOpen() {
@@ -430,11 +470,7 @@ function isAnyModalOpen() {
 
 function resetHideTimer() {
   clearTimeout(hideTimer);
-  hideTimer = setTimeout(() => {
-    if (isAnyModalOpen() || document.activeElement === searchBox) return;
-    if (isSidebarOpen) closeSidebar();
-    document.getElementById("osdBanner").classList.add("hidden");
-  }, 6000);
+  hideTimer = setTimeout(hideControls, 3000);
 }
 
 document.addEventListener("keydown", (e) => {
@@ -443,13 +479,13 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (document.activeElement === searchBox && e.key !== "Escape") return;
-  resetHideTimer();
+  showControls();
 
   const maxIdx = Math.min(visibleChannels.length, 250) - 1;
   if (isSidebarOpen) {
     if (e.key === "ArrowDown" && focusedPos < maxIdx) { e.preventDefault(); focusedPos++; updateHighlight(); }
     else if (e.key === "ArrowUp" && focusedPos > 0) { e.preventDefault(); focusedPos--; updateHighlight(); }
-    else if (e.key === "Enter") { e.preventDefault(); playVisibleIndex(focusedPos); closeSidebar(); }
+    else if (e.key === "Enter") { e.preventDefault(); playVisibleIndex(focusedPos); closeSidebar(true); }
     else if (e.key === "ArrowRight" || e.key === "Escape") { e.preventDefault(); closeSidebar(); }
   } else {
     if (e.key === "ArrowLeft") { e.preventDefault(); prevChannel(); }
