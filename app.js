@@ -1,3 +1,10 @@
+const PROXY_URL = "https://tv-proxy.nizamzidansec10.workers.dev/?url=";
+
+function pakaiProxy(link) {
+  if (!link) return "";
+  if (link.startsWith(PROXY_URL)) return link;
+  return PROXY_URL + encodeURIComponent(link);
+}
 let playlists = [];
 try {
   const raw = JSON.parse(localStorage.getItem("my_tv_groups_v1"));
