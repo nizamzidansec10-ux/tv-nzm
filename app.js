@@ -4,9 +4,18 @@ const STORAGE_KEYS = {
   PLAYLIST_URL: "tvnzma_playlist_url",
   CHANNELS: "tvnzma_channels",
   FAVORITES: "tvnzma_favorites",
-  BG_COLOR: "tvnzma_bg_color",
   USE_PROXY: "tvnzma_use_proxy",
   LAST_CHANNEL: "tvnzma_last_channel",
+  THEME: "tvnzma_theme",
+};
+
+const DEFAULT_THEME = {
+  bgColor: "#0b0f19",
+  cardColor: "#141b2d",
+  accentColor: "#ef4444",
+  layoutMode: "side",
+  marqueeText:
+    "Selamat menonton di TV NZMA — Tempel link playlist .m3u atau .m3u8 di bawah untuk mulai menonton.",
 };
 
 const state = {
@@ -32,49 +41,55 @@ function pakaiProxy(url, forceProxy = state.useProxy) {
 }
 
 function showStatus(message, autoHide = true) {
-  const statusEl = $("statusText") || $("notification") || $("toast");
+  const statusEl = $("statusText");
   if (!statusEl) return;
 
   statusEl.textContent = message;
   statusEl.style.opacity = "1";
-  statusEl.style.display = "block";
 
-  if (autoHide) {
-    resetHideTimer();
-  }
-}
-
-function resetHideTimer() {
   clearTimeout(state.hideTimer);
-  state.hideTimer = setTimeout(() => {
-    const statusEl = $("statusText") || $("notification") || $("toast");
-    if (statusEl) {
+  if (autoHide) {
+    state.hideTimer = setTimeout(() => {
       statusEl.style.opacity = "0";
-    }
-    const overlayEl = $("controlsOverlay") || $("uiOverlay");
-    const video = $("videoPlayer");
-    if (overlayEl && video && !video.paused) {
-      overlayEl.classList.add("hidden");
-    }
-  }, 3000);
-}
-
-function revealUI() {
-  const overlayEl = $("controlsOverlay") || $("uiOverlay");
-  if (overlayEl) {
-    overlayEl.classList.remove("hidden");
+    }, 3000);
   }
-  resetHideTimer();
 }
 
-function applyBackgroundColor(color) {
-  if (!color) return;
-  document.documentElement.style.setProperty("--bg-color", color);
-  document.body.style.backgroundColor = color;
-  localStorage.setItem(STORAGE_KEYS.BG_COLOR, color);
-  const picker = $("bgColorPicker");
-  if (picker && picker.value !== color) {
-    picker.value = color;
+function applyTheme(themeObj) {
+  const theme = { ...DEFAULT_THEME, ...themeObj };
+  const root = document.documentElement;
+
+  root.style.setProperty("--bg-color", theme.bgColor);
+  root.style.setProperty("--card-color", theme.cardColor);
+  root.style.setProperty("--accent-color", theme.accentColor);
+
+  const workspace = $("appWorkspace");
+  if (workspace) {
+    workspace.classList.remove("layout-side", "layout-bottom");
+    workspace.classList.add(
+      theme.layoutMode === "bottom" ? "layout-bottom" : "layout-side"
+    );
+  }
+
+  const marqueeEl = $("marqueeText");
+  if (marqueeEl && theme.marqueeText) {
+    marqueeEl.textContent = theme.marqueeText;
+  }
+
+  if ($("bgColorPicker")) $("bgColorPicker").value = theme.bgColor;
+  if ($("cardColorPicker")) $("cardColorPicker").value = theme.cardColor;
+  if ($("accentColorPicker")) $("accentColorPicker").value = theme.accentColor;
+  if ($("layoutModeSelect")) $("layoutModeSelect").value = theme.layoutMode;
+  if ($("marqueeInput")) $("marqueeInput").value = theme.marqueeText;
+
+  localStorage.setItem(STORAGE_KEYS.THEME, JSON.stringify(theme));
+}
+
+function getSavedTheme() {
+  try {
+    return JSON.parse(localStorage.getItem(STORAGE_KEYS.THEME) || "null") || DEFAULT_THEME;
+  } catch (_) {
+    return DEFAULT_THEME;
   }
 }
 
@@ -121,20 +136,21 @@ async function loadPlaylistSource(rawInput) {
     return;
   }
 
-  showStatus("Memuat daftar channel...", false);
+  showStatus("Memuat daftar saluran...", false);
 
   try {
-    // Jika pengguna menempel teks #EXTM3U langsung
+    // Jika menempel teks #EXTINF langsung
     if (input.includes("#EXTINF")) {
       const parsed = parseM3U(input);
       if (!parsed.length) throw new Error("Format playlist tidak valid");
       saveAndRenderChannels(parsed, "");
+      showStatus(`Berhasil memuat ${parsed.length} saluran`);
       return;
     }
 
-    // Jika input adalah link stream tunggal (.m3u8)
+    // Jika input langsung link stream tunggal (.m3u8)
     const lower = input.toLowerCase();
-    if (lower.includes(".m3u8") && !lower.includes(".m3u8?")) {
+    if (lower.includes(".m3u8")) {
       const singleChannel = [
         {
           id: `0-${input}`,
@@ -149,7 +165,7 @@ async function loadPlaylistSource(rawInput) {
       return;
     }
 
-    // Ambil file playlist .m3u melalui proxy CORS
+    // Ambil playlist .m3u via proxy CORS
     let response;
     try {
       response = await fetch(pakaiProxy(input, true));
@@ -164,7 +180,6 @@ async function loadPlaylistSource(rawInput) {
     const text = await response.text();
     const parsed = parseM3U(text);
 
-    // Fallback jika link ternyata langsung berisi stream tanpa #EXTINF
     if (!parsed.length && input.startsWith("http")) {
       const fallbackChannel = [
         {
@@ -181,7 +196,7 @@ async function loadPlaylistSource(rawInput) {
     }
 
     saveAndRenderChannels(parsed, input);
-    showStatus(`Berhasil memuat ${parsed.length} channel`);
+    showStatus(`Berhasil memuat ${parsed.length} saluran`);
   } catch (err) {
     showStatus(`Gagal memuat playlist: ${err.message}`);
   }
@@ -235,6 +250,14 @@ function toggleFavorite(url, event) {
   renderChannelList();
 }
 
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
 function renderChannelList() {
   const listEl = $("channelList");
   if (!listEl) return;
@@ -262,7 +285,7 @@ function renderChannelList() {
   if (!state.filteredChannels.length) {
     const empty = document.createElement("div");
     empty.className = "empty-state";
-    empty.textContent = "Tidak ada channel yang cocok.";
+    empty.textContent = "Tidak ada saluran yang cocok.";
     listEl.appendChild(empty);
     return;
   }
@@ -284,7 +307,7 @@ function renderChannelList() {
       <div class="channel-info">
         ${
           ch.logo
-            ? `<img src="${ch.logo}" alt="" loading="lazy" onerror="this.style.display='none'">`
+            ? `<img src="${escapeHtml(ch.logo)}" alt="" loading="lazy" onerror="this.style.display='none'">`
             : ""
         }
         <div class="channel-meta">
@@ -313,15 +336,7 @@ function renderChannelList() {
   listEl.appendChild(fragment);
 }
 
-function escapeHtml(str) {
-  return String(str)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-
-function playChannel(channel, retryWithAltProxy = false) {
+function playChannel(channel, retryAltMode = false) {
   const video = $("videoPlayer");
   if (!video || !channel || !channel.url) return;
 
@@ -329,8 +344,8 @@ function playChannel(channel, retryWithAltProxy = false) {
   localStorage.setItem(STORAGE_KEYS.LAST_CHANNEL, JSON.stringify(channel));
   renderChannelList();
 
-  const useProxyNow = retryWithAltProxy ? !state.useProxy : state.useProxy;
-  const finalStreamUrl = pakaiProxy(channel.url, useProxyNow);
+  const useProxyNow = retryAltMode ? !state.useProxy : state.useProxy;
+  const streamUrl = pakaiProxy(channel.url, useProxyNow);
 
   showStatus(`Memutar: ${channel.name}`, false);
 
@@ -354,7 +369,7 @@ function playChannel(channel, retryWithAltProxy = false) {
     });
 
     state.hls = hls;
-    hls.loadSource(finalStreamUrl);
+    hls.loadSource(streamUrl);
     hls.attachMedia(video);
 
     hls.on(Hls.Events.MANIFEST_PARSED, () => {
@@ -364,17 +379,17 @@ function playChannel(channel, retryWithAltProxy = false) {
 
     hls.on(Hls.Events.ERROR, (_, data) => {
       if (data.fatal) {
-        if (!retryWithAltProxy) {
+        if (!retryAltMode) {
           showStatus("Mencoba jalur alternatif...", false);
           playChannel(channel, true);
         } else {
-          showStatus(`Stream offline / diblokir: ${channel.name}`, true);
+          showStatus(`Siaran offline / diblokir: ${channel.name}`, true);
           hls.destroy();
         }
       }
     });
   } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
-    video.src = finalStreamUrl;
+    video.src = streamUrl;
     video.play().catch(() => {});
     showStatus(`Tayang: ${channel.name}`, true);
   } else {
@@ -383,7 +398,7 @@ function playChannel(channel, retryWithAltProxy = false) {
 }
 
 async function toggleFullscreenLandscape() {
-  const container = $("playerContainer") || $("videoWrapper") || $("videoPlayer");
+  const container = $("playerContainer");
   if (!container) return;
 
   try {
@@ -404,7 +419,7 @@ async function toggleFullscreenLandscape() {
         screen.orientation.unlock();
       }
     }
-  } catch (err) {
+  } catch (_) {
     showStatus("Mode layar penuh tidak didukung perangkat ini");
   }
 }
@@ -429,11 +444,10 @@ function updateProxyButtonUI() {
 }
 
 function initApp() {
-  // Muat warna background tersimpan
-  const savedBg = localStorage.getItem(STORAGE_KEYS.BG_COLOR);
-  if (savedBg) applyBackgroundColor(savedBg);
+  // Terapkan tema tersimpan
+  applyTheme(getSavedTheme());
 
-  // Event tombol muat playlist
+  // Tombol muat playlist
   const loadBtn = $("loadBtn");
   const playlistInput = $("playlistInput");
   if (loadBtn && playlistInput) {
@@ -443,60 +457,81 @@ function initApp() {
     });
   }
 
-  // Event filter grup & pencarian
-  const groupFilter = $("groupFilter");
-  if (groupFilter) {
-    groupFilter.addEventListener("change", (e) => {
-      state.selectedGroup = e.target.value;
-      renderChannelList();
-    });
-  }
+  // Filter grup & pencarian
+  $("groupFilter")?.addEventListener("change", (e) => {
+    state.selectedGroup = e.target.value;
+    renderChannelList();
+  });
 
-  const searchInput = $("searchInput");
-  if (searchInput) {
-    searchInput.addEventListener("input", (e) => {
-      state.searchQuery = e.target.value;
-      renderChannelList();
-    });
-  }
+  $("searchInput")?.addEventListener("input", (e) => {
+    state.searchQuery = e.target.value;
+    renderChannelList();
+  });
 
-  // Event pemilih warna background
-  const bgColorPicker = $("bgColorPicker");
-  if (bgColorPicker) {
-    bgColorPicker.addEventListener("input", (e) => {
-      applyBackgroundColor(e.target.value);
-    });
-  }
+  // Layar penuh landscape otomatis
+  $("fullscreenBtn")?.addEventListener("click", toggleFullscreenLandscape);
 
-  // Event tombol layar penuh & landscape otomatis
-  const fullscreenBtn = $("fullscreenBtn");
-  if (fullscreenBtn) {
-    fullscreenBtn.addEventListener("click", toggleFullscreenLandscape);
-  }
-
-  // Event saklar Proxy ON/OFF
-  const proxyToggleBtn = $("proxyToggleBtn");
-  if (proxyToggleBtn) {
+  // Saklar Proxy ON/OFF
+  updateProxyButtonUI();
+  $("proxyToggleBtn")?.addEventListener("click", () => {
+    state.useProxy = !state.useProxy;
+    localStorage.setItem(STORAGE_KEYS.USE_PROXY, String(state.useProxy));
     updateProxyButtonUI();
-    proxyToggleBtn.addEventListener("click", () => {
-      state.useProxy = !state.useProxy;
-      localStorage.setItem(STORAGE_KEYS.USE_PROXY, String(state.useProxy));
-      updateProxyButtonUI();
-      showStatus(state.useProxy ? "Proxy CORS diaktifkan" : "Proxy CORS dimatikan");
-      if (state.currentChannel) {
-        playChannel(state.currentChannel);
-      }
-    });
-  }
+    showStatus(state.useProxy ? "Proxy CORS diaktifkan" : "Proxy CORS dimatikan");
+    if (state.currentChannel) playChannel(state.currentChannel);
+  });
 
-  // Auto-hide UI setelah 3 detik tidak ada aktivitas
-  ["mousemove", "touchstart", "keydown", "click"].forEach((evt) => {
-    document.addEventListener(evt, revealUI, { passive: true });
+  // Modal Pengaturan Tema & Layout
+  const modal = $("layoutModal");
+  $("layoutModalBtn")?.addEventListener("click", () => modal?.classList.remove("hidden"));
+  $("closeLayoutBtn")?.addEventListener("click", () => modal?.classList.add("hidden"));
+  $("saveLayoutBtn")?.addEventListener("click", () => modal?.classList.add("hidden"));
+
+  const handleThemeChange = () => {
+    applyTheme({
+      bgColor: $("bgColorPicker")?.value || DEFAULT_THEME.bgColor,
+      cardColor: $("cardColorPicker")?.value || DEFAULT_THEME.cardColor,
+      accentColor: $("accentColorPicker")?.value || DEFAULT_THEME.accentColor,
+      layoutMode: $("layoutModeSelect")?.value || DEFAULT_THEME.layoutMode,
+      marqueeText: $("marqueeInput")?.value || DEFAULT_THEME.marqueeText,
+    });
+  };
+
+  ["bgColorPicker", "cardColorPicker", "accentColorPicker", "layoutModeSelect", "marqueeInput"].forEach(
+    (id) => {
+      $(id)?.addEventListener("input", handleThemeChange);
+      $(id)?.addEventListener("change", handleThemeChange);
+    }
+  );
+
+  $("resetThemeBtn")?.addEventListener("click", () => {
+    applyTheme(DEFAULT_THEME);
+    showStatus("Tema dikembalikan ke pengaturan awal");
+  });
+
+  // Munculkan status sebentar saat ada sentuhan/tombol
+  ["touchstart", "click", "keydown"].forEach((evt) => {
+    document.addEventListener(
+      evt,
+      () => {
+        const statusEl = $("statusText");
+        if (statusEl && statusEl.style.opacity === "1") {
+          clearTimeout(state.hideTimer);
+          state.hideTimer = setTimeout(() => {
+            statusEl.style.opacity = "0";
+          }, 3000);
+        }
+      },
+      { passive: true }
+    );
   });
 
   // Navigasi remote Android TV (Channel Up / Down)
   document.addEventListener("keydown", (e) => {
-    if (document.activeElement && ["INPUT", "TEXTAREA"].includes(document.activeElement.tagName)) {
+    if (
+      document.activeElement &&
+      ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)
+    ) {
       return;
     }
     if (e.key === "ChannelUp" || e.key === "PageUp") {
@@ -506,7 +541,7 @@ function initApp() {
     }
   });
 
-  // Pulihkan playlist terakhir dari localStorage
+  // Pulihkan playlist terakhir
   const savedPlaylistUrl = localStorage.getItem(STORAGE_KEYS.PLAYLIST_URL);
   if (playlistInput && savedPlaylistUrl) {
     playlistInput.value = savedPlaylistUrl;
