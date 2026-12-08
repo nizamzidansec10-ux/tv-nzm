@@ -1,362 +1,532 @@
 const PROXY_URL = "https://tv-proxy.nizamzidansec10.workers.dev/?url=";
 
-function pakaiProxy(link) {
-  if (!link) return "";
-  if (link.startsWith(PROXY_URL)) return link;
-  return PROXY_URL + encodeURIComponent(link);
-}
-let playlists = [];
-try {
-  const raw = JSON.parse(localStorage.getItem("my_tv_groups_v1"));
-  if (Array.isArray(raw)) playlists = raw.filter(g => g && Array.isArray(g.channels));
-} catch (e) {}
-
-if (!playlists.length) {
-  playlists = [{
-    id: "default-demo",
-    name: "Demo",
-    url: "",
-    channels: [{ name: "Test Stream HD", group: "DEMO TV", logo: "", url: "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8", referer: "", userAgent: "" }]
-  }];
-}
-
-let favorites = [];
-try {
-  const rawFav = JSON.parse(localStorage.getItem("my_tv_favs_v1"));
-  if (Array.isArray(rawFav)) favorites = rawFav;
-} catch (e) {}
-
-let activeGroupId = "all", visibleChannels = [], displayLimit = 80;
-let currentChannelUrl = "", focusedPos = 0, qualityMode = "auto";
-let hls = null, hideTimer = null, connectWatchdog = null;
-let isTouching = false, isScreenLocked = false, netRetryCount = 0, hasStartedPlaying = false;
-
-const video = document.getElementById("videoPlayer");
-const playerSection = document.getElementById("playerSection");
-const playerHeaderOverlay = document.getElementById("playerHeaderOverlay");
-const playerControls = document.getElementById("playerControls");
-const groupSelect = document.getElementById("groupSelect");
-const channelListEl = document.getElementById("channelList");
-const searchBox = document.getElementById("searchBox");
-const osdBadge = document.getElementById("osdBadge");
-
-const ICON_EXPAND = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>`;
-const ICON_SHRINK = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"/></svg>`;
-document.getElementById("btnFullscreen").innerHTML = ICON_EXPAND;
-
-osdBadge.style.cursor = "pointer";
-osdBadge.onclick = (e) => {
-  e.stopPropagation();
-  if (qualityMode === "auto") { qualityMode = "low"; osdBadge.textContent = "HEMAT"; if (hls) hls.currentLevel = 0; }
-  else if (qualityMode === "low") { qualityMode = "high"; osdBadge.textContent = "HD"; if (hls && hls.levels.length) hls.currentLevel = hls.levels.length - 1; }
-  else { qualityMode = "auto"; osdBadge.textContent = "LIVE"; if (hls) hls.currentLevel = -1; }
-  showPlayerOverlays();
+const STORAGE_KEYS = {
+  PLAYLIST_URL: "tvnzma_playlist_url",
+  CHANNELS: "tvnzma_channels",
+  FAVORITES: "tvnzma_favorites",
+  BG_COLOR: "tvnzma_bg_color",
+  USE_PROXY: "tvnzma_use_proxy",
+  LAST_CHANNEL: "tvnzma_last_channel",
 };
 
-// === 1. EDITOR WARNA BACKGROUND & TEMA ===
-const defaultTheme = {
-  bgMain: "#062411", bgCard: "#113b20", accent: "#34d399", videoFit: "contain",
-  ticker: "Selamat datang di TV NZMA • Ketuk badge LIVE untuk mode HEMAT, atau ikon 🎨 untuk ganti warna background."
-};
-const themePresets = {
-  green:  { bgMain: "#062411", bgCard: "#113b20", accent: "#34d399" },
-  amoled: { bgMain: "#09090b", bgCard: "#18181b", accent: "#e11d48" },
-  blue:   { bgMain: "#08162b", bgCard: "#102749", accent: "#38bdf8" },
-  red:    { bgMain: "#260812", bgCard: "#3f1120", accent: "#fb7185" },
-  purple: { bgMain: "#190a2e", bgCard: "#2b134d", accent: "#c084fc" }
+const state = {
+  channels: [],
+  filteredChannels: [],
+  favorites: JSON.parse(localStorage.getItem(STORAGE_KEYS.FAVORITES) || "[]"),
+  currentChannel: null,
+  selectedGroup: "ALL",
+  searchQuery: "",
+  useProxy: localStorage.getItem(STORAGE_KEYS.USE_PROXY) !== "false",
+  hls: null,
+  hideTimer: null,
 };
 
-function applyTheme(cfg) {
-  document.documentElement.style.setProperty("--bg-main", cfg.bgMain);
-  document.documentElement.style.setProperty("--bg-card", cfg.bgCard);
-  document.documentElement.style.setProperty("--accent", cfg.accent);
-  document.documentElement.style.setProperty("--video-fit", cfg.videoFit || "contain");
-  document.getElementById("tickerText").textContent = cfg.ticker || defaultTheme.ticker;
-}
-function applyPreset(key) {
-  const p = themePresets[key]; if (!p) return;
-  document.getElementById("cfgBgMain").value = p.bgMain;
-  document.getElementById("cfgBgCard").value = p.bgCard;
-  document.getElementById("cfgAccent").value = p.accent;
-  previewTheme();
-}
-function getFormTheme() {
-  return {
-    bgMain: document.getElementById("cfgBgMain").value,
-    bgCard: document.getElementById("cfgBgCard").value,
-    accent: document.getElementById("cfgAccent").value,
-    videoFit: document.getElementById("cfgVideoFit").value,
-    ticker: document.getElementById("cfgTicker").value.trim() || defaultTheme.ticker
-  };
-}
-function previewTheme() { applyTheme(getFormTheme()); }
-function loadSavedTheme() {
-  let s = defaultTheme;
-  try { s = { ...defaultTheme, ...(JSON.parse(localStorage.getItem("my_tv_theme_v2")) || {}) }; } catch (e) {}
-  applyTheme(s);
-  document.getElementById("cfgBgMain").value = s.bgMain;
-  document.getElementById("cfgBgCard").value = s.bgCard;
-  document.getElementById("cfgAccent").value = s.accent;
-  document.getElementById("cfgVideoFit").value = s.videoFit;
-  document.getElementById("cfgTicker").value = s.ticker;
-}
-function saveTheme() { const c = getFormTheme(); try { localStorage.setItem("my_tv_theme_v2", JSON.stringify(c)); } catch (e) {} applyTheme(c); closeThemeModal(); }
-function resetTheme() { localStorage.removeItem("my_tv_theme_v2"); loadSavedTheme(); }
-function openThemeModal() { clearTimeout(hideTimer); document.getElementById("themeModal").style.display = "flex"; }
-function closeThemeModal() { document.getElementById("themeModal").style.display = "none"; resetHideTimer(); }
+const $ = (id) => document.getElementById(id);
 
-// === 2. KONTROL PEMUTAR & AUTO LANDSCAPE ===
-function showPlayerOverlays() {
-  if (isScreenLocked) { document.getElementById("btnUnlock").style.display = "block"; resetHideTimer(); return; }
-  playerHeaderOverlay.classList.remove("hidden");
-  playerControls.classList.remove("hidden");
+function pakaiProxy(url, forceProxy = state.useProxy) {
+  if (!url) return "";
+  const cleanUrl = url.trim();
+  if (!forceProxy) return cleanUrl;
+  if (cleanUrl.startsWith(PROXY_URL)) return cleanUrl;
+  return PROXY_URL + encodeURIComponent(cleanUrl);
+}
+
+function showStatus(message, autoHide = true) {
+  const statusEl = $("statusText") || $("notification") || $("toast");
+  if (!statusEl) return;
+
+  statusEl.textContent = message;
+  statusEl.style.opacity = "1";
+  statusEl.style.display = "block";
+
+  if (autoHide) {
+    resetHideTimer();
+  }
+}
+
+function resetHideTimer() {
+  clearTimeout(state.hideTimer);
+  state.hideTimer = setTimeout(() => {
+    const statusEl = $("statusText") || $("notification") || $("toast");
+    if (statusEl) {
+      statusEl.style.opacity = "0";
+    }
+    const overlayEl = $("controlsOverlay") || $("uiOverlay");
+    const video = $("videoPlayer");
+    if (overlayEl && video && !video.paused) {
+      overlayEl.classList.add("hidden");
+    }
+  }, 3000);
+}
+
+function revealUI() {
+  const overlayEl = $("controlsOverlay") || $("uiOverlay");
+  if (overlayEl) {
+    overlayEl.classList.remove("hidden");
+  }
   resetHideTimer();
 }
-function hidePlayerOverlays() {
-  if (isTouching || isAnyModalOpen()) return;
-  playerHeaderOverlay.classList.add("hidden");
-  playerControls.classList.add("hidden");
-  document.getElementById("btnUnlock").style.display = "none";
-}
-function resetHideTimer() { clearTimeout(hideTimer); if (!isTouching) hideTimer = setTimeout(hidePlayerOverlays, 3000); }
-function toggleLock() {
-  isScreenLocked = !isScreenLocked;
-  if (isScreenLocked) { playerHeaderOverlay.classList.add("hidden"); playerControls.classList.add("hidden"); document.getElementById("btnUnlock").style.display = "block"; resetHideTimer(); }
-  else { document.getElementById("btnUnlock").style.display = "none"; showPlayerOverlays(); }
-}
-function toggleMute() { video.muted = !video.muted; if (!video.muted) video.volume = 1.0; document.getElementById("btnMute").textContent = video.muted ? "🔇" : "🔊"; showPlayerOverlays(); }
-function togglePlayPause() {
-  if (video.paused) { video.play().catch(() => {}); document.getElementById("btnPlayPause").textContent = "⏸"; }
-  else { video.pause(); document.getElementById("btnPlayPause").textContent = "▶"; }
-  showPlayerOverlays();
-}
-async function toggleFullscreenMode() {
-  const willBeFs = !document.body.classList.contains("is-fullscreen");
-  const btn = document.getElementById("btnFullscreen");
-  if (willBeFs) {
-    document.body.classList.add("is-fullscreen"); btn.innerHTML = ICON_SHRINK;
-    try { if (!document.fullscreenElement && document.documentElement.requestFullscreen) await document.documentElement.requestFullscreen(); } catch (e) {}
-    try { if (screen.orientation && screen.orientation.lock) await screen.orientation.lock("landscape"); } catch (e) {}
-    setTimeout(() => { if (document.body.classList.contains("is-fullscreen") && window.innerHeight > window.innerWidth) document.body.classList.add("force-landscape-rotate"); }, 300);
-  } else {
-    document.body.classList.remove("is-fullscreen", "force-landscape-rotate"); btn.innerHTML = ICON_EXPAND;
-    try { if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch (e) {}
-    try { if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {}); } catch (e) {}
-  }
-  showPlayerOverlays();
-}
-window.addEventListener("resize", () => { if (document.body.classList.contains("is-fullscreen") && window.innerWidth > window.innerHeight) document.body.classList.remove("force-landscape-rotate"); });
-function prevChannel() { if (visibleChannels.length) playVisibleIndex((focusedPos - 1 + visibleChannels.length) % visibleChannels.length); }
-function nextChannel() { if (visibleChannels.length) playVisibleIndex((focusedPos + 1) % visibleChannels.length); }
 
-// === 3. GRUP, FAVORIT & DAFTAR CHANNEL ===
-function savePlaylistsToStorage() {
-  try { localStorage.setItem("my_tv_groups_v1", JSON.stringify(playlists.map(g => ({ ...g, channels: g.channels.slice(0, 400) })))); } catch (e) {}
+function applyBackgroundColor(color) {
+  if (!color) return;
+  document.documentElement.style.setProperty("--bg-color", color);
+  document.body.style.backgroundColor = color;
+  localStorage.setItem(STORAGE_KEYS.BG_COLOR, color);
+  const picker = $("bgColorPicker");
+  if (picker && picker.value !== color) {
+    picker.value = color;
+  }
 }
-function toggleFavorite(ch, e) {
-  if (e) e.stopPropagation();
-  const idx = favorites.findIndex(f => f.url === ch.url);
-  if (idx >= 0) favorites.splice(idx, 1); else favorites.push(ch);
-  try { localStorage.setItem("my_tv_favs_v1", JSON.stringify(favorites)); } catch (e) {}
-  renderGroupDropdown(); renderChannelList(true);
+
+function parseM3U(content) {
+  const lines = content.split(/\r?\n/);
+  const result = [];
+  let pendingMeta = null;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (!line) continue;
+
+    if (line.startsWith("#EXTINF:")) {
+      const groupMatch = line.match(/group-title="([^"]*)"/i);
+      const logoMatch = line.match(/tvg-logo="([^"]*)"/i);
+      const commaIndex = line.lastIndexOf(",");
+      const name =
+        commaIndex !== -1 ? line.slice(commaIndex + 1).trim() : "Channel TV";
+
+      pendingMeta = {
+        name: name || "Channel TV",
+        group: groupMatch && groupMatch[1] ? groupMatch[1].trim() : "Umum",
+        logo: logoMatch && logoMatch[1] ? logoMatch[1].trim() : "",
+      };
+    } else if (!line.startsWith("#")) {
+      result.push({
+        id: `${result.length}-${line}`,
+        name: pendingMeta ? pendingMeta.name : `Channel ${result.length + 1}`,
+        group: pendingMeta ? pendingMeta.group : "Umum",
+        logo: pendingMeta ? pendingMeta.logo : "",
+        url: line,
+      });
+      pendingMeta = null;
+    }
+  }
+
+  return result;
 }
-function renderGroupDropdown() {
-  groupSelect.innerHTML = `<option value="all">SEMUA</option><option value="fav">★ FAVORIT (${favorites.length})</option>`;
-  playlists.forEach(grp => {
+
+async function loadPlaylistSource(rawInput) {
+  const input = (rawInput || "").trim();
+  if (!input) {
+    showStatus("Masukkan link .m3u / .m3u8 terlebih dahulu");
+    return;
+  }
+
+  showStatus("Memuat daftar channel...", false);
+
+  try {
+    // Jika pengguna menempel teks #EXTM3U langsung
+    if (input.includes("#EXTINF")) {
+      const parsed = parseM3U(input);
+      if (!parsed.length) throw new Error("Format playlist tidak valid");
+      saveAndRenderChannels(parsed, "");
+      return;
+    }
+
+    // Jika input adalah link stream tunggal (.m3u8)
+    const lower = input.toLowerCase();
+    if (lower.includes(".m3u8") && !lower.includes(".m3u8?")) {
+      const singleChannel = [
+        {
+          id: `0-${input}`,
+          name: "Live Stream",
+          group: "Langsung",
+          logo: "",
+          url: input,
+        },
+      ];
+      saveAndRenderChannels(singleChannel, input);
+      playChannel(singleChannel[0]);
+      return;
+    }
+
+    // Ambil file playlist .m3u melalui proxy CORS
+    let response;
+    try {
+      response = await fetch(pakaiProxy(input, true));
+    } catch (_) {
+      response = await fetch(input);
+    }
+
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+
+    const text = await response.text();
+    const parsed = parseM3U(text);
+
+    // Fallback jika link ternyata langsung berisi stream tanpa #EXTINF
+    if (!parsed.length && input.startsWith("http")) {
+      const fallbackChannel = [
+        {
+          id: `0-${input}`,
+          name: "Live Stream",
+          group: "Langsung",
+          logo: "",
+          url: input,
+        },
+      ];
+      saveAndRenderChannels(fallbackChannel, input);
+      playChannel(fallbackChannel[0]);
+      return;
+    }
+
+    saveAndRenderChannels(parsed, input);
+    showStatus(`Berhasil memuat ${parsed.length} channel`);
+  } catch (err) {
+    showStatus(`Gagal memuat playlist: ${err.message}`);
+  }
+}
+
+function saveAndRenderChannels(channels, sourceUrl) {
+  state.channels = channels;
+  state.selectedGroup = "ALL";
+  localStorage.setItem(STORAGE_KEYS.CHANNELS, JSON.stringify(channels));
+  if (sourceUrl) {
+    localStorage.setItem(STORAGE_KEYS.PLAYLIST_URL, sourceUrl);
+  }
+  populateGroups();
+  renderChannelList();
+}
+
+function populateGroups() {
+  const groupSelect = $("groupFilter");
+  if (!groupSelect) return;
+
+  const groups = new Set(["ALL", "FAVORITES"]);
+  state.channels.forEach((ch) => {
+    if (ch.group) groups.add(ch.group);
+  });
+
+  groupSelect.innerHTML = "";
+  groups.forEach((group) => {
     const opt = document.createElement("option");
-    opt.value = grp.id; opt.textContent = `${grp.name.toUpperCase()} (${grp.channels.length})`;
+    opt.value = group;
+    if (group === "ALL") opt.textContent = `Semua Grup (${state.channels.length})`;
+    else if (group === "FAVORITES") opt.textContent = `★ Favorit (${state.favorites.length})`;
+    else opt.textContent = group;
     groupSelect.appendChild(opt);
   });
-  groupSelect.value = activeGroupId;
-  document.getElementById("btnDelGroup").classList.toggle("hidden", !(activeGroupId !== "all" && activeGroupId !== "fav" && playlists.length > 1));
+
+  groupSelect.value = state.selectedGroup;
 }
-function onGroupSelectChange() { activeGroupId = groupSelect.value; focusedPos = 0; displayLimit = 80; renderGroupDropdown(); renderChannelList(); showPlayerOverlays(); }
-function deleteActiveGroup() { playlists = playlists.filter(g => g.id !== activeGroupId); activeGroupId = "all"; displayLimit = 80; savePlaylistsToStorage(); renderGroupDropdown(); renderChannelList(); }
-function toggleSearch() {
-  const wrap = document.getElementById("searchWrap"); wrap.classList.toggle("hidden");
-  if (!wrap.classList.contains("hidden")) searchBox.focus(); else { searchBox.value = ""; displayLimit = 80; renderChannelList(); }
-}
-function renderChannelList(keepLimit = false) {
-  if (!keepLimit) displayLimit = 80;
-  const q = searchBox.value.toLowerCase().trim();
-  visibleChannels = [];
-  if (activeGroupId === "fav") {
-    favorites.forEach(ch => { if (!q || ch.name.toLowerCase().includes(q)) visibleChannels.push({ ...ch, parentGroup: "FAVORIT" }); });
+
+function toggleFavorite(url, event) {
+  if (event) event.stopPropagation();
+  const idx = state.favorites.indexOf(url);
+  if (idx === -1) {
+    state.favorites.push(url);
+    showStatus("Ditambahkan ke favorit");
   } else {
-    (activeGroupId === "all" ? playlists : playlists.filter(g => g.id === activeGroupId)).forEach(grp => {
-      grp.channels.forEach(ch => { if (!q || ch.name.toLowerCase().includes(q) || (ch.group && ch.group.toLowerCase().includes(q))) visibleChannels.push({ ...ch, parentGroup: grp.name }); });
+    state.favorites.splice(idx, 1);
+    showStatus("Dihapus dari favorit");
+  }
+  localStorage.setItem(STORAGE_KEYS.FAVORITES, JSON.stringify(state.favorites));
+  populateGroups();
+  renderChannelList();
+}
+
+function renderChannelList() {
+  const listEl = $("channelList");
+  if (!listEl) return;
+
+  const query = state.searchQuery.toLowerCase();
+
+  state.filteredChannels = state.channels.filter((ch) => {
+    const matchGroup =
+      state.selectedGroup === "ALL"
+        ? true
+        : state.selectedGroup === "FAVORITES"
+        ? state.favorites.includes(ch.url)
+        : ch.group === state.selectedGroup;
+
+    const matchSearch =
+      !query ||
+      ch.name.toLowerCase().includes(query) ||
+      ch.group.toLowerCase().includes(query);
+
+    return matchGroup && matchSearch;
+  });
+
+  listEl.innerHTML = "";
+
+  if (!state.filteredChannels.length) {
+    const empty = document.createElement("div");
+    empty.className = "empty-state";
+    empty.textContent = "Tidak ada channel yang cocok.";
+    listEl.appendChild(empty);
+    return;
+  }
+
+  const fragment = document.createDocumentFragment();
+
+  state.filteredChannels.forEach((ch) => {
+    const item = document.createElement("div");
+    item.className = "channel-item";
+    item.tabIndex = 0;
+
+    if (state.currentChannel && state.currentChannel.url === ch.url) {
+      item.classList.add("active");
+    }
+
+    const isFav = state.favorites.includes(ch.url);
+
+    item.innerHTML = `
+      <div class="channel-info">
+        ${
+          ch.logo
+            ? `<img src="${ch.logo}" alt="" loading="lazy" onerror="this.style.display='none'">`
+            : ""
+        }
+        <div class="channel-meta">
+          <div class="channel-name">${escapeHtml(ch.name)}</div>
+          <div class="channel-group">${escapeHtml(ch.group)}</div>
+        </div>
+      </div>
+      <button type="button" class="fav-btn ${isFav ? "is-fav" : ""}" title="Favorit">
+        ${isFav ? "★" : "☆"}
+      </button>
+    `;
+
+    item.addEventListener("click", () => playChannel(ch));
+    item.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") playChannel(ch);
     });
-  }
-  const frag = document.createDocumentFragment();
-  const limit = Math.min(visibleChannels.length, displayLimit);
-  for (let pos = 0; pos < limit; pos++) {
-    const ch = visibleChannels[pos];
-    const li = document.createElement("li");
-    li.className = "channel-card"; li.dataset.pos = pos; li.dataset.url = ch.url;
-    const isFav = favorites.some(f => f.url === ch.url);
-    li.innerHTML = `
-      <div class="ch-logo-box">${ch.logo ? `<img src="${ch.logo}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.parentNode.innerHTML='<span class=ch-logo-fallback>📺<br>TV</span>'">` : `<span class="ch-logo-fallback">📺<br>${String(pos + 1).padStart(2, "0")}</span>`}</div>
-      <div class="ch-meta"><div class="ch-name">${ch.name}</div><div class="ch-sub">${ch.group || ch.parentGroup || "LIVE TV"}</div></div>
-      <button type="button" class="fav-btn ${isFav ? "is-fav" : ""}">${isFav ? "★" : "☆"}</button>`;
-    li.querySelector(".fav-btn").onclick = (e) => toggleFavorite(ch, e);
-    li.onclick = () => { focusedPos = pos; playVisibleIndex(pos); };
-    frag.appendChild(li);
-  }
-  if (visibleChannels.length > limit) {
-    const moreBtn = document.createElement("button");
-    moreBtn.type = "button";
-    moreBtn.style.cssText = "width:100%;padding:12px;border-radius:12px;border:1px solid var(--accent);background:var(--bg-card);color:#fff;font-weight:700;cursor:pointer;margin-top:4px;";
-    moreBtn.textContent = `Muat lebih banyak (${visibleChannels.length - limit} channel lagi)`;
-    moreBtn.onclick = () => { displayLimit += 80; renderChannelList(true); };
-    frag.appendChild(moreBtn);
-  }
-  channelListEl.innerHTML = ""; channelListEl.appendChild(frag); updateHighlight();
-}
-function updateHighlight() {
-  for (const el of channelListEl.children) {
-    if (!el.dataset.pos) continue;
-    const isFocused = Number(el.dataset.pos) === focusedPos;
-    el.classList.toggle("active", el.dataset.url === currentChannelUrl);
-    el.classList.toggle("focused", isFocused);
-    if (isFocused) el.scrollIntoView({ block: "nearest" });
-  }
-}
 
-// === 4. PARSER & TAMBAH PLAYLIST ===
-function normalizeUrl(raw) {
-  let u = raw.trim().replace(/^https?:\/\//i, m => m.toLowerCase());
-  return /^https?:\/\//i.test(u) ? u : "https://" + u;
-}
-function parseM3U(rawText) {
-  const parsed = []; let name = null, group = "", logo = "", referer = "", userAgent = "";
-  for (let raw of rawText.split(/\r?\n/)) {
-    const line = raw.trim(); if (!line) continue;
-    if (line.startsWith("#EXTINF:")) {
-      group = (line.match(/group-title="([^"]*)"/i) || [])[1] || "";
-      logo = (line.match(/tvg-logo="([^"]*)"/i) || [])[1] || "";
-      const ci = line.lastIndexOf(","); name = ci !== -1 ? line.slice(ci + 1).trim() : "";
-    } else if (line.startsWith("#EXTVLCOPT:http-referrer=")) referer = line.split("=").slice(1).join("=").trim();
-    else if (line.startsWith("#EXTVLCOPT:http-user-agent=")) userAgent = line.split("=").slice(1).join("=").trim();
-    else if (!line.startsWith("#") && /^https?:\/\//i.test(line)) {
-      parsed.push({ name: name || `Channel ${parsed.length + 1}`, group: group.trim(), logo: logo.trim(), url: normalizeUrl(line), referer, userAgent });
-      name = null; group = ""; logo = ""; referer = ""; userAgent = "";
+    const favBtn = item.querySelector(".fav-btn");
+    if (favBtn) {
+      favBtn.addEventListener("click", (e) => toggleFavorite(ch.url, e));
     }
-  }
-  return parsed;
-}
-function showM3uFeedback(msg) { const fb = document.getElementById("m3uFeedback"); fb.textContent = msg; fb.style.display = "block"; }
-function openM3uModal() { clearTimeout(hideTimer); ["m3uGroupName", "m3uUrlInput", "m3uTextInput"].forEach(id => document.getElementById(id).value = ""); document.getElementById("m3uFeedback").style.display = "none"; document.getElementById("m3uModal").style.display = "flex"; }
-function closeM3uModal() { document.getElementById("m3uModal").style.display = "none"; resetHideTimer(); }
-function handleFileUpload(e) {
-  const file = e.target.files[0]; if (!file) return;
-  if (!document.getElementById("m3uGroupName").value.trim()) document.getElementById("m3uGroupName").value = file.name.replace(/\.[^/.]+$/, "");
-  const r = new FileReader(); r.onload = ev => { document.getElementById("m3uTextInput").value = ev.target.result; showM3uFeedback(`File "${file.name}" terbaca. Klik Buat Grup.`); }; r.readAsText(file);
-}
-async function addNewGroup() {
-  let customName = document.getElementById("m3uGroupName").value.trim();
-  let urlInput = document.getElementById("m3uUrlInput").value.trim();
-  const textInput = document.getElementById("m3uTextInput").value.trim();
-  if (!urlInput && /^https?:\/\/\S+$/i.test(textInput)) urlInput = textInput;
-  let parsed = [], isSingleStream = false;
 
-  if (urlInput) {
-    urlInput = normalizeUrl(urlInput);
-    const looksLikeM3u8 = /\.m3u8(\?|$)/i.test(urlInput);
-    const fallbackName = customName || urlInput.split("/").pop().split("?")[0].replace(/\.m3u8?$/i, "") || `Grup ${playlists.length + 1}`;
-    showM3uFeedback("Memeriksa link siaran...");
-    try {
-      const res = await fetch(urlInput);
-      if (!res.ok) return showM3uFeedback(`Link mati atau ditolak server (Error ${res.status}).`);
-      const rawM3u = await res.text();
-      if (/#EXT-X-(STREAM-INF|TARGETDURATION|VERSION)/i.test(rawM3u)) { isSingleStream = true; parsed = [{ name: fallbackName, group: fallbackName, logo: "", url: urlInput, referer: "", userAgent: "" }]; }
-      else { parsed = parseM3U(rawM3u); if (!parsed.length && looksLikeM3u8) { isSingleStream = true; parsed = [{ name: fallbackName, group: fallbackName, logo: "", url: urlInput, referer: "", userAgent: "" }]; } }
-    } catch (err) {
-      if (looksLikeM3u8) { isSingleStream = true; parsed = [{ name: fallbackName, group: fallbackName, logo: "", url: urlInput, referer: "", userAgent: "" }]; }
-      else return showM3uFeedback("Gagal mengunduh link (pastikan URL utuh & aktif).");
-    }
-    if (!customName) customName = fallbackName;
-  } else {
-    if (!textInput) return showM3uFeedback("Masukkan link .m3u/.m3u8 atau tempel teks #EXTM3U.");
-    parsed = parseM3U(textInput);
-    if (!customName) customName = `Grup ${playlists.length + 1}`;
+    fragment.appendChild(item);
+  });
+
+  listEl.appendChild(fragment);
+}
+
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function playChannel(channel, retryWithAltProxy = false) {
+  const video = $("videoPlayer");
+  if (!video || !channel || !channel.url) return;
+
+  state.currentChannel = channel;
+  localStorage.setItem(STORAGE_KEYS.LAST_CHANNEL, JSON.stringify(channel));
+  renderChannelList();
+
+  const useProxyNow = retryWithAltProxy ? !state.useProxy : state.useProxy;
+  const finalStreamUrl = pakaiProxy(channel.url, useProxyNow);
+
+  showStatus(`Memutar: ${channel.name}`, false);
+
+  if (state.hls) {
+    state.hls.destroy();
+    state.hls = null;
   }
 
-  if (!parsed.length) return showM3uFeedback("Tidak ditemukan daftar channel di dalamnya.");
-  if (playlists.length === 1 && playlists[0].id === "default-demo") playlists = [];
-  const newGroup = { id: "grp-" + Date.now(), name: customName, url: urlInput || "", isSingleStream, channels: parsed.slice(0, 400) };
-  playlists.push(newGroup); savePlaylistsToStorage(); closeM3uModal();
-  activeGroupId = newGroup.id; displayLimit = 80; renderGroupDropdown(); renderChannelList();
-  if (visibleChannels.length > 0) playVisibleIndex(0);
-}
-async function syncGroups() {
-  const targets = playlists.filter(g => g.url && !g.isSingleStream); if (!targets.length) return;
-  document.getElementById("osdStatus").textContent = "Memperbarui..."; showPlayerOverlays();
-  for (const grp of targets) { try { const res = await fetch(grp.url + "?t=" + Date.now()); const p = parseM3U(await res.text()); if (p.length) grp.channels = p.slice(0, 400); } catch (e) {} }
-  savePlaylistsToStorage(); renderGroupDropdown(); renderChannelList(); document.getElementById("osdStatus").textContent = "● LIVE";
-}
+  if (window.Hls && Hls.isSupported()) {
+    const hls = new Hls({
+      enableWorker: true,
+      lowLatencyMode: false,
+      maxBufferLength: 10,
+      maxMaxBufferLength: 20,
+      maxBufferSize: 15 * 1000 * 1000,
+      startLevel: -1,
+      manifestLoadingTimeOut: 10000,
+      manifestLoadingMaxRetry: 1,
+      levelLoadingTimeOut: 10000,
+      fragLoadingTimeOut: 15000,
+    });
 
-// === 5. PEMUTAR HLS FAST-START ===
-function destroyHls() {
-  clearTimeout(connectWatchdog);
-  if (hls) { try { hls.stopLoad(); hls.detachMedia(); hls.destroy(); } catch (e) {} hls = null; }
-}
-function playVisibleIndex(pos) {
-  const ch = visibleChannels[pos]; if (!ch) return;
-  focusedPos = pos; currentChannelUrl = ch.url; netRetryCount = 0; hasStartedPlaying = false;
-  if (window.AndroidBridge && window.AndroidBridge.setHeaders) window.AndroidBridge.setHeaders(ch.referer || "", ch.userAgent || "");
-  updateHighlight();
-  document.getElementById("osdChannelName").textContent = ch.name;
-  document.getElementById("osdStatus").textContent = "Menghubungkan...";
-  showPlayerOverlays();
-  destroyHls(); video.pause(); video.removeAttribute("src");
+    state.hls = hls;
+    hls.loadSource(finalStreamUrl);
+    hls.attachMedia(video);
 
-  connectWatchdog = setTimeout(() => { if (!hasStartedPlaying) document.getElementById("osdStatus").textContent = "⚠️ Dikunci server / link mati"; }, 4500);
-
-  if (Hls.isSupported()) {
-    hls = new Hls({ enableWorker: true, lowLatencyMode: false, startLevel: 0, startFragPrefetch: true, maxBufferLength: 6, maxMaxBufferLength: 14, backBufferLength: 4, manifestLoadingTimeOut: 4000, manifestLoadingMaxRetry: 0, levelLoadingTimeOut: 4000, fragLoadingTimeOut: 6000, fragLoadingMaxRetry: 1 });
-    hls.loadSource(ch.url); hls.attachMedia(video);
     hls.on(Hls.Events.MANIFEST_PARSED, () => {
-      hasStartedPlaying = true; clearTimeout(connectWatchdog);
-      if (qualityMode === "low") hls.currentLevel = 0; else if (qualityMode === "high" && hls.levels.length) hls.currentLevel = hls.levels.length - 1;
-      video.muted = false; video.play().catch(() => { video.muted = true; video.play(); });
-      document.getElementById("btnPlayPause").textContent = "⏸"; document.getElementById("btnMute").textContent = video.muted ? "🔇" : "🔊";
-      document.getElementById("osdStatus").textContent = "● LIVE"; resetHideTimer();
+      video.play().catch(() => {});
+      showStatus(`Tayang: ${channel.name}`, true);
     });
+
     hls.on(Hls.Events.ERROR, (_, data) => {
-      if (!data.fatal) { if (hasStartedPlaying && data.details === Hls.ErrorDetails.BUFFER_STALLED_ERROR && hls) hls.startLoad(); return; }
-      clearTimeout(connectWatchdog);
-      if (!hasStartedPlaying) { document.getElementById("osdStatus").textContent = "⚠️ Dikunci server / link mati"; destroyHls(); return; }
-      if (data.type === Hls.ErrorTypes.NETWORK_ERROR && netRetryCount < 1) { netRetryCount++; document.getElementById("osdStatus").textContent = "🔄 Menyambung ulang..."; hls.startLoad(); }
-      else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) hls.recoverMediaError();
-      else { document.getElementById("osdStatus").textContent = "⚠️ Koneksi terputus"; destroyHls(); }
+      if (data.fatal) {
+        if (!retryWithAltProxy) {
+          showStatus("Mencoba jalur alternatif...", false);
+          playChannel(channel, true);
+        } else {
+          showStatus(`Stream offline / diblokir: ${channel.name}`, true);
+          hls.destroy();
+        }
+      }
     });
   } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
-    video.src = ch.url;
-    video.onloadedmetadata = () => { hasStartedPlaying = true; clearTimeout(connectWatchdog); video.play(); document.getElementById("osdStatus").textContent = "● LIVE"; resetHideTimer(); };
+    video.src = finalStreamUrl;
+    video.play().catch(() => {});
+    showStatus(`Tayang: ${channel.name}`, true);
+  } else {
+    showStatus("Browser tidak mendukung pemutaran HLS (.m3u8)");
   }
 }
 
-video.addEventListener("playing", () => { hasStartedPlaying = true; clearTimeout(connectWatchdog); document.getElementById("osdStatus").textContent = "● LIVE"; });
-playerSection.addEventListener("click", (e) => { if (!e.target.closest("button")) { if (video.muted) { video.muted = false; video.volume = 1.0; document.getElementById("btnMute").textContent = "🔊"; } showPlayerOverlays(); } });
-window.addEventListener("touchstart", () => { isTouching = true; showPlayerOverlays(); }, { passive: true });
-window.addEventListener("touchmove", () => { isTouching = true; showPlayerOverlays(); }, { passive: true });
-window.addEventListener("touchend", () => { isTouching = false; resetHideTimer(); }, { passive: true });
-channelListEl.addEventListener("touchmove", (e) => { e.stopPropagation(); isTouching = true; showPlayerOverlays(); }, { passive: true });
+async function toggleFullscreenLandscape() {
+  const container = $("playerContainer") || $("videoWrapper") || $("videoPlayer");
+  if (!container) return;
 
-function isAnyModalOpen() { return document.getElementById("themeModal").style.display === "flex" || document.getElementById("m3uModal").style.display === "flex"; }
-document.addEventListener("keydown", (e) => {
-  if (isAnyModalOpen()) { if (e.key === "Escape") { closeThemeModal(); closeM3uModal(); } return; }
-  if (document.activeElement === searchBox && e.key !== "Escape") return;
-  showPlayerOverlays();
-  const maxIdx = Math.min(visibleChannels.length, displayLimit) - 1;
-  if (e.key === "ArrowDown" && focusedPos < maxIdx) { e.preventDefault(); focusedPos++; updateHighlight(); }
-  else if (e.key === "ArrowUp" && focusedPos > 0) { e.preventDefault(); focusedPos--; updateHighlight(); }
-  else if (e.key === "Enter") { e.preventDefault(); playVisibleIndex(focusedPos); }
-  else if (e.key === "ArrowLeft") { e.preventDefault(); prevChannel(); }
-  else if (e.key === "ArrowRight") { e.preventDefault(); nextChannel(); }
-});
+  try {
+    if (!document.fullscreenElement) {
+      if (container.requestFullscreen) {
+        await container.requestFullscreen();
+      } else if (container.webkitRequestFullscreen) {
+        await container.webkitRequestFullscreen();
+      }
+      if (screen.orientation && screen.orientation.lock) {
+        await screen.orientation.lock("landscape").catch(() => {});
+      }
+    } else {
+      if (document.exitFullscreen) {
+        await document.exitFullscreen();
+      }
+      if (screen.orientation && screen.orientation.unlock) {
+        screen.orientation.unlock();
+      }
+    }
+  } catch (err) {
+    showStatus("Mode layar penuh tidak didukung perangkat ini");
+  }
+}
 
-loadSavedTheme();
-renderGroupDropdown();
-renderChannelList();
-if (visibleChannels.length > 0) playVisibleIndex(0);
+function switchChannelByOffset(offset) {
+  if (!state.filteredChannels.length) return;
+  const currentIdx = state.filteredChannels.findIndex(
+    (ch) => state.currentChannel && ch.url === state.currentChannel.url
+  );
+  const nextIdx =
+    currentIdx === -1
+      ? 0
+      : (currentIdx + offset + state.filteredChannels.length) %
+        state.filteredChannels.length;
+  playChannel(state.filteredChannels[nextIdx]);
+}
+
+function updateProxyButtonUI() {
+  const btn = $("proxyToggleBtn");
+  if (!btn) return;
+  btn.textContent = state.useProxy ? "Proxy CORS: ON" : "Proxy CORS: OFF";
+}
+
+function initApp() {
+  // Muat warna background tersimpan
+  const savedBg = localStorage.getItem(STORAGE_KEYS.BG_COLOR);
+  if (savedBg) applyBackgroundColor(savedBg);
+
+  // Event tombol muat playlist
+  const loadBtn = $("loadBtn");
+  const playlistInput = $("playlistInput");
+  if (loadBtn && playlistInput) {
+    loadBtn.addEventListener("click", () => loadPlaylistSource(playlistInput.value));
+    playlistInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") loadPlaylistSource(playlistInput.value);
+    });
+  }
+
+  // Event filter grup & pencarian
+  const groupFilter = $("groupFilter");
+  if (groupFilter) {
+    groupFilter.addEventListener("change", (e) => {
+      state.selectedGroup = e.target.value;
+      renderChannelList();
+    });
+  }
+
+  const searchInput = $("searchInput");
+  if (searchInput) {
+    searchInput.addEventListener("input", (e) => {
+      state.searchQuery = e.target.value;
+      renderChannelList();
+    });
+  }
+
+  // Event pemilih warna background
+  const bgColorPicker = $("bgColorPicker");
+  if (bgColorPicker) {
+    bgColorPicker.addEventListener("input", (e) => {
+      applyBackgroundColor(e.target.value);
+    });
+  }
+
+  // Event tombol layar penuh & landscape otomatis
+  const fullscreenBtn = $("fullscreenBtn");
+  if (fullscreenBtn) {
+    fullscreenBtn.addEventListener("click", toggleFullscreenLandscape);
+  }
+
+  // Event saklar Proxy ON/OFF
+  const proxyToggleBtn = $("proxyToggleBtn");
+  if (proxyToggleBtn) {
+    updateProxyButtonUI();
+    proxyToggleBtn.addEventListener("click", () => {
+      state.useProxy = !state.useProxy;
+      localStorage.setItem(STORAGE_KEYS.USE_PROXY, String(state.useProxy));
+      updateProxyButtonUI();
+      showStatus(state.useProxy ? "Proxy CORS diaktifkan" : "Proxy CORS dimatikan");
+      if (state.currentChannel) {
+        playChannel(state.currentChannel);
+      }
+    });
+  }
+
+  // Auto-hide UI setelah 3 detik tidak ada aktivitas
+  ["mousemove", "touchstart", "keydown", "click"].forEach((evt) => {
+    document.addEventListener(evt, revealUI, { passive: true });
+  });
+
+  // Navigasi remote Android TV (Channel Up / Down)
+  document.addEventListener("keydown", (e) => {
+    if (document.activeElement && ["INPUT", "TEXTAREA"].includes(document.activeElement.tagName)) {
+      return;
+    }
+    if (e.key === "ChannelUp" || e.key === "PageUp") {
+      switchChannelByOffset(-1);
+    } else if (e.key === "ChannelDown" || e.key === "PageDown") {
+      switchChannelByOffset(1);
+    }
+  });
+
+  // Pulihkan playlist terakhir dari localStorage
+  const savedPlaylistUrl = localStorage.getItem(STORAGE_KEYS.PLAYLIST_URL);
+  if (playlistInput && savedPlaylistUrl) {
+    playlistInput.value = savedPlaylistUrl;
+  }
+
+  const savedChannels = JSON.parse(
+    localStorage.getItem(STORAGE_KEYS.CHANNELS) || "[]"
+  );
+  if (savedChannels.length) {
+    state.channels = savedChannels;
+    populateGroups();
+    renderChannelList();
+  }
+
+  const lastChannel = JSON.parse(
+    localStorage.getItem(STORAGE_KEYS.LAST_CHANNEL) || "null"
+  );
+  if (lastChannel && lastChannel.url) {
+    playChannel(lastChannel);
+  }
+}
+
+document.addEventListener("DOMContentLoaded", initApp);
