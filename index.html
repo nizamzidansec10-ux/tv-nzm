@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="id">
 <head>
@@ -7,6 +6,7 @@
   <title>TV NZMA</title>
   <link rel="stylesheet" href="style.css" />
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>
+  <script src="https://cdn.jsdelivr.net/npm/shaka-player@4/dist/shaka-player.compiled.js"></script>
 </head>
 <body>
   <main id="appWorkspace" class="workspace layout-side">
@@ -50,8 +50,10 @@
       </div>
 
       <div class="playlist-box">
-        <input type="text" id="playlistInput" placeholder="Tempel link .m3u / .m3u8 atau kode #EXTM3U..." autocomplete="off" />
+        <input type="text" id="playlistInput" placeholder="Tempel link .m3u / .m3u8 / .mpd atau kode #EXTM3U..." autocomplete="off" />
         <button type="button" id="loadBtn" class="btn btn-primary">Muat</button>
+        <button type="button" id="fileBtn" class="btn btn-secondary" title="Muat file playlist dari perangkat">📁 File</button>
+        <input type="file" id="playlistFileInput" accept=".m3u,.m3u8,.txt,text/plain,*/*" hidden />
       </div>
 
       <div class="filter-box">
@@ -63,7 +65,7 @@
       </div>
 
       <div id="channelList" class="channel-list">
-        <div class="empty-state">Belum ada saluran. Masukkan link .m3u atau .m3u8 lalu tekan Muat.</div>
+        <div class="empty-state">Belum ada saluran. Masukkan link .m3u, .m3u8, .mpd atau pilih File lalu tekan Muat.</div>
       </div>
     </aside>
   </main>
