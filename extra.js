@@ -1,4 +1,4 @@
-/* Tambahan tampilan ala BONE TV + background gambar + pemuat file .m3u lokal + auto-landscape fullscreen. */
+/* Tambahan tampilan ala BONE TV + background gambar + pemuat file .m3u lokal + native fullscreen landscape. */
 (function () {
   const BG_KEY = "tvnzma_bg_image";
   const v = $("videoPlayer"), ov = $("overlay"), box = $("playerContainer");
@@ -49,7 +49,6 @@
     extraPanel.id = "fsExtraPanel";
     extraPanel.className = "fs-extra-panel";
 
-    // 1. Dropdown Grup (SEMUA ▼) di dalam layar penuh
     const groupRow = document.createElement("div");
     groupRow.className = "fs-group-row";
     const fsGroupSelect = document.createElement("select");
@@ -65,7 +64,6 @@
     });
     groupRow.appendChild(fsGroupSelect);
 
-    // 2. Teks Berjalan di dalam layar penuh
     const tickerWrap = document.createElement("div");
     tickerWrap.className = "fs-ticker-bar";
     const fsMarquee = document.createElement("marquee");
@@ -74,7 +72,6 @@
     fsMarquee.textContent = $("marqueeText") ? $("marqueeText").textContent : "Selamat menonton di TV NZMA";
     tickerWrap.appendChild(fsMarquee);
 
-    // 3. Pindahkan deretan kartu logo channel ke bawah teks berjalan
     extraPanel.append(groupRow, tickerWrap, stripEl);
     ovBottom.prepend(extraPanel);
   }
@@ -87,7 +84,7 @@
     fsSel.value = state.selectedGroup;
   }
 
-  /* Kontrol tampil saat disentuh, hilang otomatis setelah 4 detik */
+  /* Kontrol tampil saat disentuh, hilang otomatis setelah 4.5 detik */
   function showOv() {
     ov.classList.add("show");
     clearTimeout(hideT);
@@ -131,9 +128,9 @@
     }
   };
 
-  /* Layar Penuh + Otomatis Landscape (Native + Fallback Rotasi CSS) */
-  function checkLandscapeRotation() {
-    if (!isFsActive) {
+  /* Layar Penuh Native Android (Immersive + Sensor Landscape) */
+  function checkFallbackRotation() {
+    if (!isFsActive || (window.NativeTV && window.NativeTV.setFullscreen)) {
       document.body.classList.remove("force-landscape-rotate");
       return;
     }
@@ -152,6 +149,11 @@
     renderStrip();
     showOv();
 
+    if (window.NativeTV && window.NativeTV.setFullscreen) {
+      window.NativeTV.setFullscreen(true);
+      return;
+    }
+
     try {
       if (!document.fullscreenElement && !document.webkitFullscreenElement) {
         if (box.requestFullscreen) await box.requestFullscreen().catch(() => {});
@@ -162,14 +164,19 @@
       }
     } catch (_) {}
 
-    checkLandscapeRotation();
-    setTimeout(checkLandscapeRotation, 250);
+    checkFallbackRotation();
+    setTimeout(checkFallbackRotation, 250);
   }
 
   async function exitCustomFullscreen() {
     isFsActive = false;
     document.body.classList.remove("is-fullscreen", "force-landscape-rotate");
     box.classList.remove("is-fs");
+
+    if (window.NativeTV && window.NativeTV.setFullscreen) {
+      window.NativeTV.setFullscreen(false);
+      return;
+    }
 
     try {
       if (document.fullscreenElement) await document.exitFullscreen().catch(() => {});
@@ -196,39 +203,7 @@
     };
   }
 
-  window.addEventListener("resize", checkLandscapeRotation);
-  ["fullscreenchange", "webkitfullscreenchange"].forEach((n) =>
-    document.addEventListener(n, () => {
-      const nativeFs = !!(document.fullscreenElement || document.webkitFullscreenElement);
-      if (nativeFs && !isFsActive) {
-        isFsActive = true;
-        document.body.classList.add("is-fullscreen");
-        box.classList.add("is-fs");
-      }
-      checkLandscapeRotation();
-      syncFsGroupOptions();
-      renderStrip();
-      showOv();
-    })
-  );
-
-  /* Mendukung geser kartu channel saat mode rotasi CSS aktif */
-  if (stripEl) {
-    let dragStart = 0, scrollStart = 0, dragging = false;
-    stripEl.addEventListener("touchstart", (e) => {
-      if (!document.body.classList.contains("force-landscape-rotate")) return;
-      dragging = true;
-      dragStart = e.touches[0].clientY;
-      scrollStart = stripEl.scrollLeft;
-    }, { passive: true });
-    stripEl.addEventListener("touchmove", (e) => {
-      if (!dragging) return;
-      const delta = e.touches[0].clientY - dragStart;
-      stripEl.scrollLeft = scrollStart - delta;
-      showOv();
-    }, { passive: true });
-    stripEl.addEventListener("touchend", () => { dragging = false; });
-  }
+  window.addEventListener("resize", checkFallbackRotation);
 
   /* Judul channel + deretan kartu logo visual saat layar penuh */
   const origPlay = playChannel;
