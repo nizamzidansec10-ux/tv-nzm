@@ -43,6 +43,8 @@ const state = {
   hls: null,
   shaka: null,
   shakaReady: false,
+  isBuffering: false,
+  playToken: 0,
   hideTimer: null,
 };
 
@@ -159,7 +161,6 @@ function parseM3U(content) {
       pendingLicenseType = "";
       pendingLicenseKey = "";
     } else if (line.toUpperCase().startsWith("#EXTVLCOPT:")) {
-      // Syarat header khusus channel (Referer & User-Agent)
       const opt = line.slice(line.indexOf(":") + 1);
       const eq = opt.indexOf("=");
       if (eq !== -1) {
@@ -169,7 +170,6 @@ function parseM3U(content) {
         if (key === "http-user-agent") pendingUa = val;
       }
     } else if (line.toUpperCase().startsWith("#KODIPROP:")) {
-      // Syarat DRM / DASH untuk stream .mpd (ClearKey / Widevine)
       const prop = line.slice(line.indexOf(":") + 1);
       const eq = prop.indexOf("=");
       if (eq !== -1) {
@@ -215,7 +215,6 @@ async function loadPlaylistSource(rawInput) {
   showStatus("Memuat daftar saluran...", false);
 
   try {
-    // Jika menempel teks #EXTINF langsung
     if (input.includes("#EXTINF")) {
       const parsed = parseM3U(input);
       if (!parsed.length) throw new Error("Format playlist tidak valid");
@@ -224,7 +223,6 @@ async function loadPlaylistSource(rawInput) {
       return;
     }
 
-    // Jika input langsung link stream tunggal (.m3u8 atau .mpd)
     if (/\.(m3u8|mpd)(\?|#|$)/i.test(input)) {
       const singleChannel = [
         {
@@ -244,7 +242,6 @@ async function loadPlaylistSource(rawInput) {
       return;
     }
 
-    // Ambil playlist .m3u: coba langsung dulu, kalau gagal baru lewat proxy
     let response;
     try {
       response = await fetch(input);
@@ -301,7 +298,7 @@ function saveAndRenderChannels(channels, sourceUrl) {
   runChecks();
 }
 
-/* ---------- Pemeriksaan otomatis channel ---------- */
+/* ---------- Pemeriksaan otomatis channel (hemat bandwidth) ---------- */
 
 let checkRunId = 0;
 let refreshTimer = null;
@@ -313,7 +310,7 @@ function scheduleRefresh() {
     localStorage.setItem(STORAGE_KEYS.STATUS, JSON.stringify(state.status));
     populateGroups();
     renderChannelList();
-  }, 600);
+  }, 800);
 }
 
 function isDashChannel(ch) {
@@ -324,7 +321,6 @@ async function checkChannel(ch) {
   const lower = ch.url.toLowerCase();
   const isDash = isDashChannel(ch);
 
-  // Widevine tanpa alamat license server tidak dapat diputar di browser
   if (
     isDash &&
     ch.licenseType &&
@@ -335,12 +331,26 @@ async function checkChannel(ch) {
   }
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 8000);
+  const timer = setTimeout(() => controller.abort(), 4500);
   try {
-    const res = await fetch(pakaiProxy(ch.url, true, ch.ref, ch.ua), {
-      signal: controller.signal,
-    });
-    if (!res.ok) return "fail";
+    // Coba cek langsung dulu jika tidak butuh header khusus agar tidak membebani proxy
+    const needProxy = Boolean(ch.ref || ch.ua);
+    let res;
+    if (!needProxy) {
+      try {
+        res = await fetch(ch.url, { signal: controller.signal });
+      } catch (_) {
+        res = await fetch(pakaiProxy(ch.url, true, ch.ref, ch.ua), {
+          signal: controller.signal,
+        });
+      }
+    } else {
+      res = await fetch(pakaiProxy(ch.url, true, ch.ref, ch.ua), {
+        signal: controller.signal,
+      });
+    }
+
+    if (!res || !res.ok) return "fail";
 
     const type = (res.headers.get("content-type") || "").toLowerCase();
     if (isDash || type.includes("dash+xml")) {
@@ -367,11 +377,15 @@ async function runChecks(force = false) {
   const queue = state.channels.filter((ch) => force || !state.status[ch.url]);
   if (!queue.length) return;
 
-  showStatus(`Memeriksa ${queue.length} saluran di latar belakang...`, true);
-
   let idx = 0;
   const worker = async () => {
     while (idx < queue.length && runId === checkRunId) {
+      // Beri prioritas penuh ke pemutar video saat sedang memuat saluran
+      while (state.isBuffering && runId === checkRunId) {
+        await new Promise((r) => setTimeout(r, 400));
+      }
+      if (runId !== checkRunId) return;
+
       const ch = queue[idx++];
       const result = await checkChannel(ch);
       if (runId !== checkRunId) return;
@@ -380,11 +394,10 @@ async function runChecks(force = false) {
     }
   };
 
-  await Promise.all([worker(), worker(), worker(), worker()]);
+  // Gunakan maksimal 2 worker ringan agar koneksi utama tetap lega
+  await Promise.all([worker(), worker()]);
 
   if (runId === checkRunId) {
-    const okCount = state.channels.filter((c) => state.status[c.url] === "ok").length;
-    showStatus(`Pemeriksaan selesai: ${okCount} saluran bisa diputar`);
     scheduleRefresh();
   }
 }
@@ -551,7 +564,6 @@ function buildShakaDrmConfig(channel) {
   const typeVal = (channel.licenseType || "").toLowerCase();
   if (!keyVal) return null;
 
-  // 1. Format pasangan hex KID:KEY (contoh: 60dc08aa...:30d5b579...)
   if (!keyVal.startsWith("http") && !keyVal.startsWith("{") && keyVal.includes(":")) {
     const [kid, key] = keyVal.split(":");
     if (kid && key) {
@@ -563,7 +575,6 @@ function buildShakaDrmConfig(channel) {
     }
   }
 
-  // 2. Format JSON JWK ClearKey {"keys":[{"kty":"oct","k":"...","kid":"..."}]}
   if (keyVal.startsWith("{")) {
     try {
       const parsed = JSON.parse(keyVal);
@@ -579,7 +590,6 @@ function buildShakaDrmConfig(channel) {
     } catch (_) {}
   }
 
-  // 3. Format URL License Server (Widevine atau ClearKey server)
   if (keyVal.startsWith("http")) {
     const serverSystem = typeVal.includes("clearkey")
       ? "org.w3.clearkey"
@@ -594,7 +604,7 @@ function buildShakaDrmConfig(channel) {
   return null;
 }
 
-async function stopActivePlayers(video) {
+async function stopActivePlayers() {
   if (state.hls) {
     state.hls.destroy();
     state.hls = null;
@@ -605,30 +615,39 @@ async function stopActivePlayers(video) {
     } catch (_) {}
     state.shaka = null;
   }
-  if (video) {
-    video.removeAttribute("src");
-    video.load();
-  }
 }
 
-/* ---------- Pemutaran ---------- */
+/* ---------- Pemutaran Cepat (Fast-Zapping) ---------- */
 
 async function playChannel(channel, retryAltMode = false) {
   const video = $("videoPlayer");
   if (!video || !channel || !channel.url) return;
 
+  const myToken = ++state.playToken;
   state.currentChannel = channel;
+  state.isBuffering = true;
   localStorage.setItem(STORAGE_KEYS.LAST_CHANNEL, JSON.stringify(channel));
   renderChannelList();
 
-  const useProxyNow = retryAltMode ? !state.useProxy : state.useProxy;
+  // Jika saluran tidak butuh Referer/User-Agent khusus, coba langsung (direct) dulu
+  // agar bebas latensi proxy; jika diblokir CORS baru pindah ke proxy.
+  const hasCustomHeaders = Boolean(channel.ref || channel.ua);
+  let useProxyNow;
+  if (!hasCustomHeaders) {
+    useProxyNow = retryAltMode ? true : false;
+  } else {
+    useProxyNow = retryAltMode ? !state.useProxy : state.useProxy;
+  }
+
   showStatus(`Memutar: ${channel.name}`, false);
 
-  await stopActivePlayers(video);
+  await stopActivePlayers();
+  if (myToken !== state.playToken) return;
 
   /* ----- Jalur 1: MPEG-DASH (.mpd) via Shaka Player ----- */
   if (isDashChannel(channel)) {
     if (!window.shaka) {
+      state.isBuffering = false;
       showStatus("Library pemutar .mpd (Shaka Player) belum termuat");
       return;
     }
@@ -639,6 +658,7 @@ async function playChannel(channel, retryAltMode = false) {
     }
 
     if (!shaka.Player.isBrowserSupported()) {
+      state.isBuffering = false;
       showStatus("Browser ini tidak mendukung pemutaran MPEG-DASH (.mpd)");
       return;
     }
@@ -652,19 +672,21 @@ async function playChannel(channel, retryAltMode = false) {
     }
 
     player.configure({
+      abr: {
+        defaultBandwidthEstimate: 450000, // mulai dari kualitas ringan agar gambar langsung muncul
+      },
       streaming: {
-        bufferingGoal: 12,
-        rebufferingGoal: 2,
+        bufferingGoal: 6,
+        rebufferingGoal: 0.5,
         retryParameters: {
-          maxAttempts: 2,
-          baseDelay: 800,
+          maxAttempts: 1,
+          baseDelay: 400,
           backoffFactor: 1.5,
-          timeout: 12000,
+          timeout: 6000,
         },
       },
     });
 
-    // Arahkan manifest (.mpd) & segmen (.m4s) melewati proxy CORS + header Referer/UA
     player.getNetworkingEngine().registerRequestFilter((type, request) => {
       if (
         window.shaka &&
@@ -681,19 +703,23 @@ async function playChannel(channel, retryAltMode = false) {
     try {
       await player.attach(video);
       await player.load(channel.url);
+      if (myToken !== state.playToken) return;
       video.play().catch(() => {});
+      state.isBuffering = false;
       state.status[channel.url] = "ok";
       scheduleRefresh();
       showStatus(`Tayang: ${channel.name}`, true);
     } catch (_) {
+      if (myToken !== state.playToken) return;
       if (!retryAltMode) {
         showStatus("Mencoba jalur alternatif...", false);
         await playChannel(channel, true);
       } else {
+        state.isBuffering = false;
         state.status[channel.url] = "fail";
         scheduleRefresh();
         showStatus(`Siaran .mpd offline / terkunci DRM: ${channel.name}`, true);
-        await stopActivePlayers(video);
+        await stopActivePlayers();
       }
     }
     return;
@@ -705,15 +731,17 @@ async function playChannel(channel, retryAltMode = false) {
   if (window.Hls && Hls.isSupported()) {
     const hls = new Hls({
       enableWorker: true,
-      lowLatencyMode: false,
-      maxBufferLength: 10,
-      maxMaxBufferLength: 20,
-      maxBufferSize: 15 * 1000 * 1000,
-      startLevel: -1,
-      manifestLoadingTimeOut: 10000,
-      manifestLoadingMaxRetry: 1,
-      levelLoadingTimeOut: 10000,
-      fragLoadingTimeOut: 15000,
+      lowLatencyMode: true,
+      startLevel: 0, // buka resolusi tercepat dulu agar gambar langsung tampil, lalu naik otomatis
+      maxBufferLength: 6,
+      maxMaxBufferLength: 14,
+      maxBufferSize: 10 * 1000 * 1000,
+      manifestLoadingTimeOut: 5000,
+      manifestLoadingMaxRetry: 0,
+      levelLoadingTimeOut: 5000,
+      levelLoadingMaxRetry: 1,
+      fragLoadingTimeOut: 8000,
+      fragLoadingMaxRetry: 1,
     });
 
     state.hls = hls;
@@ -721,18 +749,22 @@ async function playChannel(channel, retryAltMode = false) {
     hls.attachMedia(video);
 
     hls.on(Hls.Events.MANIFEST_PARSED, () => {
+      if (myToken !== state.playToken) return;
       video.play().catch(() => {});
+      state.isBuffering = false;
       state.status[channel.url] = "ok";
       scheduleRefresh();
       showStatus(`Tayang: ${channel.name}`, true);
     });
 
     hls.on(Hls.Events.ERROR, (_, data) => {
+      if (myToken !== state.playToken) return;
       if (data.fatal) {
         if (!retryAltMode) {
           showStatus("Mencoba jalur alternatif...", false);
           playChannel(channel, true);
         } else {
+          state.isBuffering = false;
           state.status[channel.url] = "fail";
           scheduleRefresh();
           showStatus(`Siaran offline / diblokir: ${channel.name}`, true);
@@ -743,8 +775,10 @@ async function playChannel(channel, retryAltMode = false) {
   } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
     video.src = streamUrl;
     video.play().catch(() => {});
+    state.isBuffering = false;
     showStatus(`Tayang: ${channel.name}`, true);
   } else {
+    state.isBuffering = false;
     showStatus("Browser tidak mendukung pemutaran HLS (.m3u8)");
   }
 }
@@ -806,30 +840,6 @@ function initApp() {
     loadBtn.addEventListener("click", () => loadPlaylistSource(playlistInput.value));
     playlistInput.addEventListener("keydown", (e) => {
       if (e.key === "Enter") loadPlaylistSource(playlistInput.value);
-    });
-  }
-
-  const fileBtn = $("fileBtn");
-  const playlistFileInput = $("playlistFileInput");
-  if (fileBtn && playlistFileInput) {
-    fileBtn.addEventListener("click", () => playlistFileInput.click());
-    playlistFileInput.addEventListener("change", (e) => {
-      const file = e.target.files && e.target.files[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = () => {
-        const text = String(reader.result || "");
-        const parsed = parseM3U(text);
-        if (!parsed.length) {
-          showStatus("File tidak berisi daftar saluran #EXTINF yang valid");
-          return;
-        }
-        saveAndRenderChannels(parsed, "");
-        showStatus(`Berhasil memuat ${parsed.length} saluran dari ${file.name}`);
-      };
-      reader.onerror = () => showStatus("Gagal membaca file playlist");
-      reader.readAsText(file);
-      playlistFileInput.value = "";
     });
   }
 
@@ -897,7 +907,6 @@ function initApp() {
     );
   });
 
-  // Navigasi remote Android TV (Channel Up / Down)
   document.addEventListener("keydown", (e) => {
     if (
       document.activeElement &&
@@ -912,7 +921,6 @@ function initApp() {
     }
   });
 
-  // Pulihkan playlist terakhir
   const savedPlaylistUrl = localStorage.getItem(STORAGE_KEYS.PLAYLIST_URL);
   if (playlistInput && savedPlaylistUrl) {
     playlistInput.value = savedPlaylistUrl;
@@ -922,7 +930,6 @@ function initApp() {
   if (savedChannels.length) {
     state.channels = savedChannels;
 
-    // Hasil pemeriksaan yang sudah lama dibuang, lalu diperiksa ulang
     const statusTime = Number(localStorage.getItem(STORAGE_KEYS.STATUS_TIME) || 0);
     if (Date.now() - statusTime > STATUS_MAX_AGE) {
       state.status = {};
