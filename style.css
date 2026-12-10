@@ -97,7 +97,7 @@ input, select, textarea {
   }
 }
 
-/* === 2. PEMUTAR VIDEO & MODE LAYAR PENUH LANDSCAPE === */
+/* === 2. PEMUTAR VIDEO & MODE LAYAR PENUH === */
 .player-section {
   position: relative;
   background: #000;
@@ -121,16 +121,11 @@ input, select, textarea {
   background: #000;
 }
 
-/* Layar Penuh Standar */
-body.is-fullscreen .player-section {
-  position: fixed !important;
-  inset: 0 !important;
-  width: 100vw !important;
-  height: 100vh !important;
-  height: 100dvh !important;
-  z-index: 90 !important;
+body.is-fullscreen .sidebar-section {
+  display: none !important;
 }
 
+body.is-fullscreen .player-section,
 body.is-fullscreen .player-container,
 .player-container.is-fs,
 .player-container:fullscreen,
@@ -140,13 +135,14 @@ body.is-fullscreen .player-container,
   width: 100vw !important;
   height: 100vh !important;
   height: 100dvh !important;
+  margin: 0 !important;
+  padding: 0 !important;
   z-index: 95 !important;
   background: #000 !important;
 }
 
-/* Paksa Rotasi Landscape 90 Derajat Jika HP Masih Portrait */
-body.is-fullscreen.force-landscape-rotate .player-container,
-body.is-fullscreen.force-landscape-rotate .player-container.is-fs {
+/* Cadangan rotasi jika dibuka lewat browser biasa tanpa APK */
+body.is-fullscreen.force-landscape-rotate .player-container {
   top: 0 !important;
   left: 0 !important;
   right: auto !important;
@@ -202,7 +198,7 @@ body.is-fullscreen.force-landscape-rotate .player-container.is-fs {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 12px 16px;
+  padding: 14px 18px;
   background: linear-gradient(to bottom, rgba(0, 0, 0, 0.85), transparent);
 }
 
@@ -235,11 +231,10 @@ body.is-fullscreen.force-landscape-rotate .player-container.is-fs {
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.95);
 }
 
-/* Tombol X Tutup Layar Penuh di Kanan Atas */
 .fs-close-btn {
   display: none;
-  width: 34px;
-  height: 34px;
+  width: 36px;
+  height: 36px;
   border-radius: 50%;
   border: 1px solid rgba(255, 255, 255, 0.25);
   background: rgba(0, 0, 0, 0.55);
@@ -260,11 +255,10 @@ body.is-fullscreen .fs-close-btn {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 12px 16px 14px;
+  padding: 12px 18px 14px;
   background: linear-gradient(to top, rgba(0, 0, 0, 0.94) 55%, rgba(0, 0, 0, 0.55) 85%, transparent);
 }
 
-/* Elemen Tambahan Khusus Saat Fullscreen (Dropdown Grup + Teks Berjalan + Kartu Logo) */
 .fs-extra-panel {
   display: none;
   flex-direction: column;
@@ -311,7 +305,6 @@ body.is-fullscreen .fs-extra-panel {
   color: var(--accent);
 }
 
-/* Deretan Kartu Channel Horizontal di Layar Penuh */
 .strip {
   display: flex;
   align-items: stretch;
@@ -388,7 +381,6 @@ body.is-fullscreen .fs-extra-panel {
   text-overflow: ellipsis;
 }
 
-/* Baris Tombol Kontrol Bawah */
 .ctrls {
   display: flex;
   align-items: center;
@@ -429,7 +421,6 @@ body.is-fullscreen .fs-extra-panel {
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.55);
 }
 
-/* Mode Kunci Layar (Sembunyikan Semua Kontrol Kecuali Tombol Buka Kunci) */
 .overlay.locked .ov-top,
 .overlay.locked .fs-extra-panel,
 .overlay.locked .cbtn:not(#lockBtn) {
