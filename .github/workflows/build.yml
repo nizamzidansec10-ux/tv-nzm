@@ -39,19 +39,106 @@ jobs:
           npx cap init "TV NZM" "com.nizam.tvnzm" --web-dir=www
           npx cap add android
 
-      - name: Izinkan akses streaming HTTP & Cleartext
+      - name: Izinkan HTTP & Pasang Native Fullscreen Landscape
         run: |
           MANIFEST="android/app/src/main/AndroidManifest.xml"
           sed -i 's/<application/<application android:usesCleartextTraffic="true"/g' $MANIFEST
+
+          cat << 'EOF' > android/app/src/main/java/com/nizam/tvnzm/MainActivity.java
+          package com.nizam.tvnzm;
+
+          import android.content.pm.ActivityInfo;
+          import android.os.Build;
+          import android.os.Bundle;
+          import android.view.View;
+          import android.view.WindowManager;
+          import android.webkit.JavascriptInterface;
+          import com.getcapacitor.BridgeActivity;
+
+          public class MainActivity extends BridgeActivity {
+              private boolean jsInjected = false;
+              private boolean isNativeFs = false;
+
+              @Override
+              public void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                      WindowManager.LayoutParams lp = getWindow().getAttributes();
+                      lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                      getWindow().setAttributes(lp);
+                  }
+                  attachNativeBridge();
+              }
+
+              @Override
+              public void onStart() {
+                  super.onStart();
+                  attachNativeBridge();
+              }
+
+              private void attachNativeBridge() {
+                  if (!jsInjected && this.bridge != null && this.bridge.getWebView() != null) {
+                      this.bridge.getWebView().addJavascriptInterface(new NativeTVBridge(), "NativeTV");
+                      jsInjected = true;
+                  }
+              }
+
+              private void applyImmersive(boolean enable) {
+                  View decorView = getWindow().getDecorView();
+                  if (enable) {
+                      getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                      decorView.setSystemUiVisibility(
+                          View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                          | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                          | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                          | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                          | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                          | View.SYSTEM_UI_FLAG_FULLSCREEN
+                      );
+                  } else {
+                      getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+                      decorView.setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
+                  }
+              }
+
+              @Override
+              public void onWindowFocusChanged(boolean hasFocus) {
+                  super.onWindowFocusChanged(hasFocus);
+                  if (hasFocus && isNativeFs) {
+                      applyImmersive(true);
+                  }
+              }
+
+              public class NativeTVBridge {
+                  @JavascriptInterface
+                  public void setFullscreen(final boolean enable) {
+                      runOnUiThread(new Runnable() {
+                          @Override
+                          public void run() {
+                              isNativeFs = enable;
+                              if (enable) {
+                                  setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+                                  applyImmersive(true);
+                              } else {
+                                  setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+                                  applyImmersive(false);
+                              }
+                          }
+                      });
+                  }
+              }
+          }
+          EOF
 
       - name: Rakit file APK
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleDebug || ./gradlew assembleDebug
 
       - name: Unggah APK ke Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: TV-NZM-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
+          
