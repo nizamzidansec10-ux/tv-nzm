@@ -1,4 +1,4 @@
-/* Tambahan tampilan ala BONE TV + background gambar. Tidak mengubah app.js. */
+/* Tambahan tampilan ala BONE TV + background gambar + pemuat file .m3u lokal. Tidak mengubah app.js. */
 (function () {
   const BG_KEY = "tvnzma_bg_image";
   const v = $("videoPlayer"), ov = $("overlay"), box = $("playerContainer");
@@ -119,6 +119,70 @@
     applyBg("");
     $("bgImageUrl").value = "";
   };
+
+  /* Perbaikan parser M3U: tangani teks tempelan satu baris & format "#EXTINF:-1,NAMA http://..." */
+  const origParseM3U = parseM3U;
+  parseM3U = function (content) {
+    let fixed = String(content || "")
+      .replace(/\s+(?=#EXTINF:|#EXTVLCOPT:|#EXTM3U)/gi, "\n")
+      .replace(/(#EXTINF:[^\r\n]+?)\s+(https?:\/\/[^\s]+)/gi, "$1\n$2");
+
+    const rawList = origParseM3U(fixed);
+    const cleaned = [];
+    for (let i = 0; i < rawList.length; i++) {
+      const item = rawList[i];
+      // Pisahkan jika nama channel masih mengandung link http di bagian belakangnya
+      const cleanName = item.name.replace(/\s+https?:\/\/\S+$/i, "").trim() || `Channel ${cleaned.length + 1}`;
+      // Lewati duplikat link berurutan dari baris #EXTINF yang juga punya URL
+      if (cleaned.length && cleaned[cleaned.length - 1].url === item.url) {
+        if (cleaned[cleaned.length - 1].name.startsWith("Channel ")) {
+          cleaned[cleaned.length - 1].name = cleanName;
+        }
+        continue;
+      }
+      cleaned.push({ ...item, name: cleanName });
+    }
+    return cleaned;
+  };
+
+  /* Tambah tombol pilih file .m3u / .m3u8 / .txt dari penyimpanan HP */
+  const loadBtn = $("loadBtn");
+  if (loadBtn && loadBtn.parentElement) {
+    const fileInput = document.createElement("input");
+    fileInput.type = "file";
+    fileInput.id = "m3uFileInput";
+    fileInput.accept = ".m3u,.m3u8,.txt,text/plain,audio/x-mpegurl,application/vnd.apple.mpegurl,*/*";
+    fileInput.style.display = "none";
+
+    const fileBtn = document.createElement("button");
+    fileBtn.type = "button";
+    fileBtn.className = "btn btn-secondary";
+    fileBtn.textContent = "📂 File";
+    fileBtn.title = "Pilih file .m3u / .m3u8 dari HP";
+    fileBtn.onclick = () => fileInput.click();
+
+    fileInput.addEventListener("change", (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      showStatus(`Membaca file: ${file.name}...`, false);
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const text = String(ev.target.result || "");
+        const parsed = parseM3U(text);
+        if (!parsed.length) {
+          showStatus("File tidak berisi daftar saluran .m3u yang valid");
+          return;
+        }
+        saveAndRenderChannels(parsed, "");
+        showStatus(`Berhasil memuat ${parsed.length} saluran dari ${file.name}`);
+        fileInput.value = "";
+      };
+      reader.onerror = () => showStatus("Gagal membaca file dari HP");
+      reader.readAsText(file);
+    });
+
+    loadBtn.after(fileBtn, fileInput);
+  }
 
   /* Playlist baru DIGABUNG dengan channel lama (duplikat link dilewati) */
   const origSave = saveAndRenderChannels;
