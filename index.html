@@ -4,15 +4,18 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>TV NZMA</title>
+  <link rel="preconnect" href="https://tv-proxy.nizamzidansec10.workers.dev" crossorigin />
   <link rel="stylesheet" href="style.css" />
-  <script src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>
-  <script src="https://cdn.jsdelivr.net/npm/shaka-player@4/dist/shaka-player.compiled.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@1" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/shaka-player@4/dist/shaka-player.compiled.js" defer></script>
+  <script src="app.js" defer></script>
+  <script src="extra.js" defer></script>
 </head>
 <body>
   <main id="appWorkspace" class="workspace layout-side">
     <section class="player-section">
       <div id="playerContainer" class="player-container">
-        <video id="videoPlayer" playsinline autoplay></video>
+        <video id="videoPlayer" playsinline autoplay preload="auto"></video>
         <div id="statusText" class="status-toast">Siap memutar saluran</div>
 
         <div id="overlay" class="overlay show">
@@ -52,8 +55,6 @@
       <div class="playlist-box">
         <input type="text" id="playlistInput" placeholder="Tempel link .m3u / .m3u8 / .mpd atau kode #EXTM3U..." autocomplete="off" />
         <button type="button" id="loadBtn" class="btn btn-primary">Muat</button>
-        <button type="button" id="fileBtn" class="btn btn-secondary" title="Muat file playlist dari perangkat">📁 File</button>
-        <input type="file" id="playlistFileInput" accept=".m3u,.m3u8,.txt,text/plain,*/*" hidden />
       </div>
 
       <div class="filter-box">
@@ -114,8 +115,5 @@
       </div>
     </div>
   </div>
-
-  <script src="app.js"></script>
-  <script src="extra.js"></script>
 </body>
 </html>
