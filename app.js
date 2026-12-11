@@ -85,9 +85,7 @@ function unwrapProxy(url) {
 function parseM3U(content) {
   const res = [];
   let meta = null, ref = "", ua = "", licType = "", licKey = "";
-  for (const raw of content.split(/
-?
-/)) {
+  for (const raw of content.split(/\r?\n/)) {
     const line = raw.trim();
     if (!line) continue;
     if (line.startsWith("#EXTINF:")) {
