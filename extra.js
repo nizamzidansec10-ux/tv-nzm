@@ -1,270 +1,105 @@
-/* Tambahan tampilan ala BONE TV + background gambar + pemuat file .m3u lokal + native fullscreen landscape. */
+/* Tambahan kontrol pemutar ala BONE TV, background gambar, & penggabungan playlist */
 (function () {
   const BG_KEY = "tvnzma_bg_image";
   const v = $("videoPlayer"), ov = $("overlay"), box = $("playerContainer");
-  let hideT = null, lastActive = "", isFsActive = false;
+  if (!v || !ov || !box) return;
+  let hideT = null, lastActive = "";
 
-  /* Sinkronkan variabel CSS tema antara app.js dan style.css */
-  const origApplyTheme = applyTheme;
-  applyTheme = function (themeObj) {
-    origApplyTheme.apply(this, arguments);
-    const root = document.documentElement;
-    const bg = root.style.getPropertyValue("--bg-color");
-    const card = root.style.getPropertyValue("--card-color");
-    const acc = root.style.getPropertyValue("--accent-color");
-    if (bg) root.style.setProperty("--bg-main", bg);
-    if (card) root.style.setProperty("--bg-card", card);
-    if (acc) root.style.setProperty("--accent", acc);
-    const fsMarquee = $("fsMarqueeText");
-    const mainMarquee = $("marqueeText");
-    if (fsMarquee && mainMarquee) fsMarquee.textContent = mainMarquee.textContent;
-  };
-  applyTheme(getSavedTheme());
-
-  /* Susun ulang overlay layar penuh agar persis seperti gambar referensi ke-3 */
-  const ovTop = ov.querySelector(".ov-top");
-  if (ovTop && !$("fsCloseBtn")) {
-    const leftWrap = document.createElement("div");
-    leftWrap.className = "ov-top-left";
-    while (ovTop.firstChild) leftWrap.appendChild(ovTop.firstChild);
-
-    const closeBtn = document.createElement("button");
-    closeBtn.type = "button";
-    closeBtn.id = "fsCloseBtn";
-    closeBtn.className = "fs-close-btn";
-    closeBtn.title = "Keluar layar penuh";
-    closeBtn.textContent = "✕";
-    closeBtn.onclick = (e) => {
-      e.stopPropagation();
-      exitCustomFullscreen();
-    };
-
-    ovTop.append(leftWrap, closeBtn);
-  }
-
-  const ovBottom = ov.querySelector(".ov-bottom");
-  const stripEl = $("stripList");
-  if (ovBottom && stripEl && !$("fsExtraPanel")) {
-    const extraPanel = document.createElement("div");
-    extraPanel.id = "fsExtraPanel";
-    extraPanel.className = "fs-extra-panel";
-
-    const groupRow = document.createElement("div");
-    groupRow.className = "fs-group-row";
-    const fsGroupSelect = document.createElement("select");
-    fsGroupSelect.id = "fsGroupSelect";
-    fsGroupSelect.className = "fs-group-select";
-    fsGroupSelect.setAttribute("aria-label", "Pilih kategori saluran");
-    fsGroupSelect.addEventListener("change", (e) => {
-      state.selectedGroup = e.target.value;
-      const mainSel = $("groupFilter");
-      if (mainSel) mainSel.value = state.selectedGroup;
-      renderChannelList();
-      showOv();
-    });
-    groupRow.appendChild(fsGroupSelect);
-
-    const tickerWrap = document.createElement("div");
-    tickerWrap.className = "fs-ticker-bar";
-    const fsMarquee = document.createElement("marquee");
-    fsMarquee.id = "fsMarqueeText";
-    fsMarquee.setAttribute("scrollamount", "5");
-    fsMarquee.textContent = $("marqueeText") ? $("marqueeText").textContent : "Selamat menonton di TV NZMA";
-    tickerWrap.appendChild(fsMarquee);
-
-    extraPanel.append(groupRow, tickerWrap, stripEl);
-    ovBottom.prepend(extraPanel);
-  }
-
-  function syncFsGroupOptions() {
-    const mainSel = $("groupFilter");
-    const fsSel = $("fsGroupSelect");
-    if (!mainSel || !fsSel) return;
-    fsSel.innerHTML = mainSel.innerHTML;
-    fsSel.value = state.selectedGroup;
-  }
-
-  /* Kontrol tampil saat disentuh, hilang otomatis setelah 4.5 detik */
+  /* Kontrol tampil saat disentuh, hilang otomatis setelah 4 detik */
   function showOv() {
     ov.classList.add("show");
     clearTimeout(hideT);
     hideT = setTimeout(() => {
       if (!v.paused) ov.classList.remove("show");
-    }, 4500);
+    }, 4000);
   }
 
   box.addEventListener("click", (e) => {
-    if (e.target.closest(".cbtn,.fs-ch-card,.fs-group-select,.fs-close-btn")) {
-      return showOv();
-    }
+    if (e.target.closest(".cbtn,.card")) return showOv();
     ov.classList.contains("show") ? ov.classList.remove("show") : showOv();
   });
   document.addEventListener("keydown", showOv);
 
-  $("playBtn").onclick = () => (v.paused ? v.play() : v.pause());
-  v.addEventListener("play", () => { $("playBtn").textContent = "⏸"; showOv(); });
-  v.addEventListener("pause", () => { $("playBtn").textContent = "▶"; ov.classList.add("show"); });
-  $("prevBtn").onclick = () => switchChannelByOffset(-1);
-  $("nextBtn").onclick = () => switchChannelByOffset(1);
-  $("muteBtn").onclick = () => { v.muted = !v.muted; $("muteBtn").textContent = v.muted ? "🔇" : "🔊"; };
-  $("lockBtn").onclick = () => { $("lockBtn").textContent = ov.classList.toggle("locked") ? "🔒" : "🔓"; };
-  $("settingsBtn").onclick = () => {
-    if (isFsActive) exitCustomFullscreen();
-    $("layoutModal").classList.remove("hidden");
-  };
-
-  /* Tombol header: cari dan PiP */
-  $("searchToggle").onclick = () => {
-    const s = $("searchInput");
-    s.classList.toggle("open");
-    if (s.classList.contains("open")) s.focus();
-  };
-  $("pipBtn").onclick = async () => {
-    try {
-      if (document.pictureInPictureElement) await document.exitPictureInPicture();
-      else await v.requestPictureInPicture();
-    } catch (_) {
-      showStatus("PiP tidak didukung di perangkat ini");
-    }
-  };
-
-  /* Layar Penuh Native Android (Immersive + Sensor Landscape) */
-  function checkFallbackRotation() {
-    if (!isFsActive || (window.NativeTV && window.NativeTV.setFullscreen)) {
-      document.body.classList.remove("force-landscape-rotate");
-      return;
-    }
-    if (window.innerHeight > window.innerWidth) {
-      document.body.classList.add("force-landscape-rotate");
-    } else {
-      document.body.classList.remove("force-landscape-rotate");
-    }
-  }
-
-  async function enterCustomFullscreen() {
-    isFsActive = true;
-    document.body.classList.add("is-fullscreen");
-    box.classList.add("is-fs");
-    syncFsGroupOptions();
-    renderStrip();
+  if ($("playBtn")) $("playBtn").onclick = () => (v.paused ? v.play() : v.pause());
+  v.addEventListener("play", () => {
+    if ($("playBtn")) $("playBtn").textContent = "⏸";
     showOv();
+  });
+  v.addEventListener("pause", () => {
+    if ($("playBtn")) $("playBtn").textContent = "▶";
+    ov.classList.add("show");
+  });
 
-    if (window.NativeTV && window.NativeTV.setFullscreen) {
-      window.NativeTV.setFullscreen(true);
-      return;
-    }
-
-    try {
-      if (!document.fullscreenElement && !document.webkitFullscreenElement) {
-        if (box.requestFullscreen) await box.requestFullscreen().catch(() => {});
-        else if (box.webkitRequestFullscreen) await box.webkitRequestFullscreen();
-      }
-      if (screen.orientation && screen.orientation.lock) {
-        await screen.orientation.lock("landscape").catch(() => {});
-      }
-    } catch (_) {}
-
-    checkFallbackRotation();
-    setTimeout(checkFallbackRotation, 250);
+  if ($("prevBtn")) $("prevBtn").onclick = () => switchChannelByOffset(-1);
+  if ($("nextBtn")) $("nextBtn").onclick = () => switchChannelByOffset(1);
+  if ($("muteBtn")) {
+    $("muteBtn").onclick = () => {
+      v.muted = !v.muted;
+      $("muteBtn").textContent = v.muted ? "🔇" : "🔊";
+    };
   }
-
-  async function exitCustomFullscreen() {
-    isFsActive = false;
-    document.body.classList.remove("is-fullscreen", "force-landscape-rotate");
-    box.classList.remove("is-fs");
-
-    if (window.NativeTV && window.NativeTV.setFullscreen) {
-      window.NativeTV.setFullscreen(false);
-      return;
-    }
-
-    try {
-      if (document.fullscreenElement) await document.exitFullscreen().catch(() => {});
-      else if (document.webkitFullscreenElement && document.webkitExitFullscreen) {
-        document.webkitExitFullscreen();
-      }
-      if (screen.orientation && screen.orientation.unlock) {
-        screen.orientation.unlock();
-      }
-    } catch (_) {}
+  if ($("lockBtn")) {
+    $("lockBtn").onclick = () => {
+      $("lockBtn").textContent = ov.classList.toggle("locked") ? "🔒" : "🔓";
+    };
   }
-
-  toggleFullscreenLandscape = function () {
-    if (isFsActive) exitCustomFullscreen();
-    else enterCustomFullscreen();
-  };
-
-  const fsBtn = $("fullscreenBtn");
-  if (fsBtn) {
-    fsBtn.onclick = (e) => {
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      toggleFullscreenLandscape();
+  if ($("settingsBtn")) {
+    $("settingsBtn").onclick = () => {
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+      $("layoutModal")?.classList.remove("hidden");
     };
   }
 
-  window.addEventListener("resize", checkFallbackRotation);
+  /* Tombol header: cari & Picture-in-Picture */
+  if ($("searchToggle")) {
+    $("searchToggle").onclick = () => {
+      const s = $("searchInput");
+      if (!s) return;
+      s.classList.toggle("open");
+      s.focus();
+    };
+  }
 
-  /* Judul channel + deretan kartu logo visual saat layar penuh */
+  if ($("pipBtn")) {
+    $("pipBtn").onclick = async () => {
+      try {
+        if (document.pictureInPictureElement) await document.exitPictureInPicture();
+        else await v.requestPictureInPicture();
+      } catch (_) {
+        showStatus("PiP tidak didukung di perangkat ini");
+      }
+    };
+  }
+
+  /* Judul saluran aktif + deretan kartu saluran saat layar penuh */
   const origPlay = playChannel;
   playChannel = function (ch) {
-    if (ch) $("nowTitle").textContent = ch.name;
+    if (ch && $("nowTitle")) $("nowTitle").textContent = ch.name;
     return origPlay.apply(this, arguments);
-  };
-
-  const origPopulate = populateGroups;
-  populateGroups = function () {
-    origPopulate.apply(this, arguments);
-    syncFsGroupOptions();
   };
 
   const origRender = renderChannelList;
   renderChannelList = function () {
     origRender.apply(this, arguments);
-    syncFsGroupOptions();
     renderStrip();
   };
 
   function renderStrip() {
     const el = $("stripList");
-    if (!el) return;
+    if (!el || !box.classList.contains("is-fs")) return;
     const left = el.scrollLeft;
     const cur = state.currentChannel ? state.currentChannel.url : "";
     el.innerHTML = "";
-
     state.filteredChannels.forEach((ch) => {
       const c = document.createElement("button");
       c.type = "button";
-      c.className = "fs-ch-card" + (ch.url === cur ? " active" : "");
-
-      const logoWrap = document.createElement("div");
-      logoWrap.className = "fs-card-logo";
-
-      if (ch.logo) {
-        const img = document.createElement("img");
-        img.src = ch.logo;
-        img.alt = "";
-        img.loading = "lazy";
-        img.onerror = () => {
-          logoWrap.innerHTML = `<span class="fs-card-fallback">${escapeHtml(ch.name)}</span>`;
-        };
-        logoWrap.appendChild(img);
-      } else {
-        logoWrap.innerHTML = `<span class="fs-card-fallback">${escapeHtml(ch.name)}</span>`;
-      }
-
-      const title = document.createElement("div");
-      title.className = "fs-card-name";
-      title.textContent = ch.name;
-
-      c.append(logoWrap, title);
-      c.onclick = () => {
-        playChannel(ch);
-        showOv();
-      };
+      c.className = "card" + (ch.url === cur ? " active" : "");
+      c.innerHTML =
+        (ch.logo ? `<img src="${escapeHtml(ch.logo)}" alt="" onerror="this.style.display='none'">` : "") +
+        `<span>${escapeHtml(ch.name)}</span>`;
+      c.onclick = () => playChannel(ch);
       el.appendChild(c);
     });
-
     el.scrollLeft = left;
     if (cur !== lastActive) {
       lastActive = cur;
@@ -273,18 +108,30 @@
     }
   }
 
-  /* Background gambar (disimpan, tetap ada setelah aplikasi ditutup) */
+  ["fullscreenchange", "webkitfullscreenchange"].forEach((n) =>
+    document.addEventListener(n, () => {
+      box.classList.toggle("is-fs", !!(document.fullscreenElement || document.webkitFullscreenElement));
+      renderStrip();
+      showOv();
+    })
+  );
+
+  /* Background gambar kustom */
   function applyBg(src) {
     document.body.style.backgroundImage = src ? `url("${src.replace(/"/g, "%22")}")` : "";
   }
   function saveBg(src) {
-    try { localStorage.setItem(BG_KEY, src); }
-    catch (_) { showStatus("Gambar terlalu besar untuk disimpan, coba gambar lain"); return; }
+    try {
+      localStorage.setItem(BG_KEY, src);
+    } catch (_) {
+      showStatus("Gambar terlalu besar untuk disimpan, coba gambar lain");
+      return;
+    }
     applyBg(src);
   }
   applyBg(localStorage.getItem(BG_KEY) || "");
 
-  $("bgImageFile").addEventListener("change", (e) => {
+  $("bgImageFile")?.addEventListener("change", (e) => {
     const f = e.target.files[0];
     if (!f) return;
     const url = URL.createObjectURL(f), img = new Image();
@@ -300,89 +147,34 @@
     img.onerror = () => showStatus("Gambar tidak bisa dibaca");
     img.src = url;
   });
-  $("bgImageApply").onclick = () => {
-    const u = $("bgImageUrl").value.trim();
-    if (u) saveBg(u);
-  };
-  $("bgImageClear").onclick = () => {
-    localStorage.removeItem(BG_KEY);
-    applyBg("");
-    $("bgImageUrl").value = "";
-  };
 
-  /* Perbaikan parser M3U: tangani teks tempelan satu baris & format "#EXTINF:-1,NAMA http://..." */
-  const origParseM3U = parseM3U;
-  parseM3U = function (content) {
-    let fixed = String(content || "")
-      .replace(/\s+(?=#EXTINF:|#EXTVLCOPT:|#EXTM3U)/gi, "\n")
-      .replace(/(#EXTINF:[^\r\n]+?)\s+(https?:\/\/[^\s]+)/gi, "$1\n$2");
-
-    const rawList = origParseM3U(fixed);
-    const cleaned = [];
-    for (let i = 0; i < rawList.length; i++) {
-      const item = rawList[i];
-      const cleanName = item.name.replace(/\s+https?:\/\/\S+$/i, "").trim() || `Channel ${cleaned.length + 1}`;
-      if (cleaned.length && cleaned[cleaned.length - 1].url === item.url) {
-        if (cleaned[cleaned.length - 1].name.startsWith("Channel ")) {
-          cleaned[cleaned.length - 1].name = cleanName;
-        }
-        continue;
-      }
-      cleaned.push({ ...item, name: cleanName });
-    }
-    return cleaned;
-  };
-
-  /* Tambah tombol pilih file .m3u / .m3u8 / .txt dari penyimpanan HP */
-  const loadBtn = $("loadBtn");
-  if (loadBtn && loadBtn.parentElement && !$("m3uFileInput")) {
-    const fileInput = document.createElement("input");
-    fileInput.type = "file";
-    fileInput.id = "m3uFileInput";
-    fileInput.accept = ".m3u,.m3u8,.txt,text/plain,audio/x-mpegurl,application/vnd.apple.mpegurl,*/*";
-    fileInput.style.display = "none";
-
-    const fileBtn = document.createElement("button");
-    fileBtn.type = "button";
-    fileBtn.className = "btn btn-secondary";
-    fileBtn.textContent = "📂 File";
-    fileBtn.title = "Pilih file .m3u / .m3u8 dari HP";
-    fileBtn.onclick = () => fileInput.click();
-
-    fileInput.addEventListener("change", (e) => {
-      const file = e.target.files && e.target.files[0];
-      if (!file) return;
-      showStatus(`Membaca file: ${file.name}...`, false);
-      const reader = new FileReader();
-      reader.onload = (ev) => {
-        const text = String(ev.target.result || "");
-        const parsed = parseM3U(text);
-        if (!parsed.length) {
-          showStatus("File tidak berisi daftar saluran .m3u yang valid");
-          return;
-        }
-        saveAndRenderChannels(parsed, "");
-        showStatus(`Berhasil memuat ${parsed.length} saluran dari ${file.name}`);
-        fileInput.value = "";
-      };
-      reader.onerror = () => showStatus("Gagal membaca file dari HP");
-      reader.readAsText(file);
-    });
-
-    loadBtn.after(fileBtn, fileInput);
+  if ($("bgImageApply")) {
+    $("bgImageApply").onclick = () => {
+      const u = ($("bgImageUrl")?.value || "").trim();
+      if (u) saveBg(u);
+    };
+  }
+  if ($("bgImageClear")) {
+    $("bgImageClear").onclick = () => {
+      localStorage.removeItem(BG_KEY);
+      applyBg("");
+      if ($("bgImageUrl")) $("bgImageUrl").value = "";
+    };
   }
 
-  /* Playlist baru DIGABUNG dengan channel lama (duplikat link dilewati) */
+  /* Playlist baru digabung dengan channel lama (duplikat link otomatis dilewati) */
   const origSave = saveAndRenderChannels;
   saveAndRenderChannels = function (channels, sourceUrl) {
     const seen = new Set(state.channels.map((c) => c.url));
     const added = channels.filter((c) => !seen.has(c.url));
     const merged = state.channels.concat(added).map((c, i) => ({ ...c, id: `${i}-${c.url}` }));
-    if (state.channels.length) showStatus(`${added.length} channel baru ditambahkan, total ${merged.length}`);
+    if (state.channels.length) {
+      showStatus(`${added.length} channel baru ditambahkan, total ${merged.length}`);
+    }
     return origSave.call(this, merged, sourceUrl);
   };
 
-  /* Tombol hapus semua channel */
+  /* Tombol hapus semua channel (tekan 2x sebagai pengaman) */
   const clr = document.createElement("button");
   let armed = null;
   clr.type = "button";
@@ -391,7 +183,10 @@
   clr.onclick = () => {
     if (!armed) {
       clr.textContent = "Tekan lagi untuk menghapus";
-      armed = setTimeout(() => { armed = null; clr.textContent = "Hapus semua channel"; }, 3000);
+      armed = setTimeout(() => {
+        armed = null;
+        clr.textContent = "Hapus semua channel";
+      }, 3000);
       return;
     }
     clearTimeout(armed);
@@ -406,9 +201,7 @@
     renderChannelList();
     showStatus("Semua channel dihapus");
   };
-  $("proxyToggleBtn").before(clr);
+  $("proxyToggleBtn")?.before(clr);
 
-  syncFsGroupOptions();
-  renderStrip();
   showOv();
 })();
