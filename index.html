@@ -2,7 +2,10 @@
 <html lang="id">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
+  <meta name="theme-color" content="#09090b" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>TV NZM</title>
   <link id="appFavicon" rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2309090b'/%3E%3Crect x='4' y='4' width='56' height='56' rx='11' fill='none' stroke='%23d4af37' stroke-width='2.5'/%3E%3Cpolygon points='26,20 44,32 26,44' fill='%23d4af37'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://tv-proxy.nizamzidansec10.workers.dev" crossorigin />
@@ -18,24 +21,21 @@
       <div id="playerContainer" class="player-container">
         <video id="videoPlayer" playsinline autoplay preload="auto"></video>
         <div id="statusText" class="status-toast">Siap memutar saluran</div>
-
         <div id="overlay" class="overlay show">
-          <div class="ov-top">
-            <span class="live">LIVE</span>
-            <span id="nowTitle">TV NZM</span>
-          </div>
+          <div class="ov-top"><span class="live">LIVE</span><span id="nowTitle">TV NZM</span></div>
           <div class="ov-bottom">
             <div id="stripList" class="strip"></div>
             <div class="ctrls">
-              <button type="button" id="lockBtn" class="cbtn" title="Kunci layar">🔓</button>
-              <button type="button" id="muteBtn" class="cbtn" title="Suara">🔊</button>
+              <button type="button" id="lockBtn" class="cbtn" title="Kunci layar">&#128275;</button>
+              <button type="button" id="muteBtn" class="cbtn" title="Suara">&#128266;</button>
               <span class="sp"></span>
-              <button type="button" id="prevBtn" class="cbtn" title="Saluran sebelumnya">⏮</button>
-              <button type="button" id="playBtn" class="cbtn big" title="Putar / Jeda">⏸</button>
-              <button type="button" id="nextBtn" class="cbtn" title="Saluran berikutnya">⏭</button>
+              <button type="button" id="prevBtn" class="cbtn" title="Sebelumnya">&#9198;</button>
+              <button type="button" id="playBtn" class="cbtn big" title="Putar / Jeda">&#9208;</button>
+              <button type="button" id="nextBtn" class="cbtn" title="Berikutnya">&#9197;</button>
               <span class="sp"></span>
-              <button type="button" id="settingsBtn" class="cbtn" title="Pengaturan">⚙</button>
-              <button type="button" id="fullscreenBtn" class="cbtn" title="Layar penuh">⛶</button>
+              <button type="button" id="aspectBtn" class="cbtn" title="Rasio layar">&#10530;</button>
+              <button type="button" id="settingsBtn" class="cbtn" title="Pengaturan">&#9881;</button>
+              <button type="button" id="fullscreenBtn" class="cbtn" title="Layar penuh">&#9974;</button>
             </div>
           </div>
         </div>
@@ -50,80 +50,69 @@
           <h1>TV NZM</h1>
         </div>
         <div class="head-actions">
-          <button type="button" id="searchToggle" class="hbtn" title="Cari saluran">🔍</button>
-          <button type="button" id="pipBtn" class="hbtn" title="Picture in Picture">❐</button>
-          <button type="button" id="layoutModalBtn" class="hbtn" title="Logo, Tema & Pengaturan">🎨</button>
+          <button type="button" id="searchToggle" class="hbtn" title="Cari">&#128269;</button>
+          <button type="button" id="pipBtn" class="hbtn" title="Picture in Picture">&#10064;</button>
+          <button type="button" id="layoutModalBtn" class="hbtn" title="Logo &amp; Tema">&#127912;</button>
         </div>
       </div>
 
-      <div class="marquee-bar">
-        <marquee id="marqueeText" scrollamount="5">Selamat menonton di TV NZM</marquee>
-      </div>
+      <div class="marquee-bar"><marquee id="marqueeText" scrollamount="5">Selamat menonton di TV NZM</marquee></div>
 
       <div class="playlist-box">
         <input type="text" id="playlistInput" placeholder="Tempel link .m3u / .m3u8 / .mpd atau #EXTM3U..." autocomplete="off" />
         <input type="file" id="playlistFileInput" accept=".m3u,.m3u8,.txt,audio/x-mpegurl" hidden />
-        <button type="button" id="fileLoadBtn" class="btn btn-secondary" title="Pilih file .m3u dari HP">📁</button>
+        <button type="button" id="fileLoadBtn" class="btn btn-secondary" title="Pilih file .m3u">&#128193;</button>
         <button type="button" id="loadBtn" class="btn btn-primary">Muat</button>
       </div>
 
       <div class="filter-box">
         <select id="groupFilter" aria-label="Kategori saluran">
           <option value="ALL">Semua Grup (0)</option>
-          <option value="ONLINE">✔ Bisa diputar (0)</option>
-          <option value="FAVORITES">★ Favorit (0)</option>
+          <option value="ONLINE">&#10004; Bisa diputar (0)</option>
+          <option value="FAVORITES">&#9733; Favorit (0)</option>
         </select>
-        <button type="button" id="categorySheetBtn" class="btn btn-secondary cat-btn" title="Pilih Kategori">☰</button>
+        <button type="button" id="categorySheetBtn" class="btn btn-secondary cat-btn" title="Pilih Kategori">&#9776;</button>
         <input type="search" id="searchInput" placeholder="Cari saluran..." autocomplete="off" />
       </div>
 
       <div id="channelList" class="channel-list">
-        <div class="empty-state">Belum ada saluran. Masukkan link .m3u, .m3u8, .mpd atau ketuk 📁 untuk memilih file.</div>
+        <div class="empty-state">Belum ada saluran. Masukkan link .m3u / .m3u8 / .mpd atau ketuk &#128193;.</div>
       </div>
     </aside>
   </main>
 
-  <!-- Modal Pilih Kategori Ala BONE TV -->
   <div id="categoryModal" class="modal-backdrop hidden">
-    <div class="modal-card category-modal-card">
+    <div class="modal-card">
       <div class="modal-header">
-        <div class="cat-modal-title">
-          <h2>Pilih Kategori</h2>
-          <span id="categoryCountBadge" class="cat-badge">0 Kategori</span>
-        </div>
-        <button type="button" id="closeCategoryBtn" class="btn-icon">✕</button>
+        <div class="cat-modal-title"><h2>Pilih Kategori</h2><span id="categoryCountBadge" class="cat-badge">0 Kategori</span></div>
+        <button type="button" id="closeCategoryBtn" class="btn-icon">&#10005;</button>
       </div>
       <div id="categoryModalList" class="category-modal-list"></div>
     </div>
   </div>
 
-  <!-- Modal Pengaturan Logo, Tema & Background -->
   <div id="layoutModal" class="modal-backdrop hidden">
     <div class="modal-card">
       <div class="modal-header">
         <h2>Logo, Tema &amp; Pengaturan</h2>
-        <button type="button" id="closeLayoutBtn" class="btn-icon">✕</button>
+        <button type="button" id="closeLayoutBtn" class="btn-icon">&#10005;</button>
       </div>
-
       <div class="modal-body">
         <div class="setting-col logo-setting-box">
           <div class="logo-preview-row">
             <img id="modalLogoPreview" class="modal-logo-preview" alt="Preview Logo" />
-            <div class="logo-preview-info">
-              <strong>Logo Aplikasi TV NZM</strong>
-              <small>Pilih gambar logo dari galeri HP atau tempel tautan gambar</small>
-            </div>
+            <div class="logo-preview-info"><strong>Logo Aplikasi TV NZM</strong><small>Pilih dari galeri atau tempel link gambar</small></div>
           </div>
           <input type="file" id="appLogoFile" accept="image/*" />
           <div class="row">
-            <input type="text" id="appLogoUrl" placeholder="atau tempel link gambar logo https://..." />
+            <input type="text" id="appLogoUrl" placeholder="atau link logo https://..." />
             <button type="button" id="appLogoApply" class="btn btn-primary">Pakai</button>
           </div>
           <button type="button" id="appLogoClear" class="btn btn-secondary">Gunakan logo bawaan TV NZM</button>
         </div>
 
         <div class="row preset-row">
-          <button type="button" id="goldThemePresetBtn" class="btn btn-gold">✨ Tema Hitam &amp; Emas</button>
+          <button type="button" id="goldThemePresetBtn" class="btn btn-gold">&#10024; Tema Hitam &amp; Emas</button>
           <button type="button" id="resetThemeBtn" class="btn btn-secondary">Reset Tema</button>
         </div>
 
@@ -135,7 +124,7 @@
           <span>Gambar background (menimpa warna)</span>
           <input type="file" id="bgImageFile" accept="image/*" />
           <div class="row">
-            <input type="text" id="bgImageUrl" placeholder="atau tempel link gambar https://..." />
+            <input type="text" id="bgImageUrl" placeholder="atau link gambar https://..." />
             <button type="button" id="bgImageApply" class="btn btn-primary">Pakai</button>
           </div>
           <button type="button" id="bgImageClear" class="btn btn-secondary">Hapus gambar, pakai warna saja</button>
@@ -156,10 +145,7 @@
 
         <button type="button" id="proxyToggleBtn" class="btn btn-secondary">Proxy CORS: ON</button>
       </div>
-
-      <div class="modal-footer">
-        <button type="button" id="saveLayoutBtn" class="btn btn-primary full-btn">Selesai</button>
-      </div>
+      <div class="modal-footer"><button type="button" id="saveLayoutBtn" class="btn btn-primary full-btn">Selesai</button></div>
     </div>
   </div>
 </body>
