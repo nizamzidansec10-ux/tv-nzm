@@ -8,19 +8,32 @@ const STORAGE_KEYS = {
   LAST_CHANNEL: "tvnzma_last_channel",
   THEME: "tvnzma_theme",
   STATUS: "tvnzma_status",
-  STATUS_TIME: "tvnzma_status_time",
+  LOGO: "tvnzma_logo_image",
 };
 
-const STATUS_MAX_AGE = 6 * 60 * 60 * 1000; // hasil pemeriksaan berlaku 6 jam
+const DEFAULT_LOGO_SVG =
+  "data:image/svg+xml;utf8," +
+  encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+      <rect width="120" height="120" rx="26" fill="#09090b"/>
+      <rect x="6" y="6" width="108" height="108" rx="21" fill="none" stroke="#d4af37" stroke-width="3"/>
+      <rect x="18" y="20" width="84" height="80" rx="12" fill="none" stroke="#d4af37" stroke-width="2" opacity="0.7"/>
+      <text x="60" y="42" text-anchor="middle" fill="#d4af37" font-family="Arial,sans-serif" font-weight="800" font-size="18" letter-spacing="2">TV</text>
+      <polygon points="50,48 76,62 50,76" fill="#d4af37"/>
+      <text x="60" y="94" text-anchor="middle" fill="#d4af37" font-family="Arial,sans-serif" font-weight="800" font-size="16" letter-spacing="2">NZM</text>
+    </svg>`
+  );
 
-const DEFAULT_THEME = {
-  bgColor: "#0b0f19",
-  cardColor: "#141b2d",
-  accentColor: "#ef4444",
+const GOLD_THEME = {
+  bgColor: "#09090b",
+  cardColor: "#121216",
+  accentColor: "#d4af37",
   layoutMode: "side",
   marqueeText:
-    "Selamat menonton di TV NZMA — Tempel link playlist .m3u, .m3u8, atau .mpd di bawah untuk mulai menonton.",
+    "Selamat menonton di TV NZM — Tempel link playlist .m3u, .m3u8, atau .mpd di bawah untuk mulai menonton.",
 };
+
+const DEFAULT_THEME = { ...GOLD_THEME };
 
 function readJSON(key, fallback) {
   try {
@@ -44,11 +57,54 @@ const state = {
   shaka: null,
   shakaReady: false,
   isBuffering: false,
+  lastPlayTimestamp: 0,
   playToken: 0,
   hideTimer: null,
 };
 
 const $ = (id) => document.getElementById(id);
+
+/* ---------- Logo Aplikasi (TV NZM) ---------- */
+
+function applyAppLogo(src) {
+  const finalSrc = (src || "").trim() || DEFAULT_LOGO_SVG;
+  const brandImg = $("brandLogoImg");
+  const modalPreview = $("modalLogoPreview");
+  const favicon = $("appFavicon");
+
+  if (brandImg) {
+    brandImg.src = finalSrc;
+    brandImg.style.display = "block";
+    brandImg.onerror = () => {
+      brandImg.src = DEFAULT_LOGO_SVG;
+    };
+  }
+  if (modalPreview) {
+    modalPreview.src = finalSrc;
+    modalPreview.onerror = () => {
+      modalPreview.src = DEFAULT_LOGO_SVG;
+    };
+  }
+  if (favicon) {
+    favicon.href = finalSrc;
+  }
+}
+
+function saveAppLogo(src) {
+  try {
+    if (!src) {
+      localStorage.removeItem(STORAGE_KEYS.LOGO);
+      applyAppLogo("");
+      showStatus("Logo dikembalikan ke logo bawaan TV NZM");
+      return;
+    }
+    localStorage.setItem(STORAGE_KEYS.LOGO, src);
+    applyAppLogo(src);
+    showStatus("Logo TV NZM berhasil dipasang");
+  } catch (_) {
+    showStatus("Ukuran logo terlalu besar, pilih gambar yang lebih kecil");
+  }
+}
 
 /* ---------- Proxy ---------- */
 
@@ -63,7 +119,6 @@ function pakaiProxy(url, forceProxy = state.useProxy, ref = "", ua = "") {
   return out;
 }
 
-// Jika sebuah link ternyata sudah dibungkus proxy, kembalikan ke link aslinya
 function unwrapProxy(url) {
   if (!url || !url.startsWith(PROXY_URL)) return { url: url || "", ref: "", ua: "" };
   try {
@@ -286,10 +341,16 @@ async function loadPlaylistSource(rawInput) {
 function saveAndRenderChannels(channels, sourceUrl) {
   state.channels = channels;
   state.selectedGroup = "ALL";
-  state.status = {};
+
+  const validUrls = new Set(channels.map((c) => c.url));
+  const keptStatus = {};
+  Object.keys(state.status).forEach((url) => {
+    if (validUrls.has(url)) keptStatus[url] = state.status[url];
+  });
+  state.status = keptStatus;
+
   localStorage.setItem(STORAGE_KEYS.CHANNELS, JSON.stringify(channels));
-  localStorage.setItem(STORAGE_KEYS.STATUS, "{}");
-  localStorage.setItem(STORAGE_KEYS.STATUS_TIME, String(Date.now()));
+  localStorage.setItem(STORAGE_KEYS.STATUS, JSON.stringify(state.status));
   if (sourceUrl) {
     localStorage.setItem(STORAGE_KEYS.PLAYLIST_URL, sourceUrl);
   }
@@ -298,7 +359,7 @@ function saveAndRenderChannels(channels, sourceUrl) {
   runChecks();
 }
 
-/* ---------- Pemeriksaan otomatis channel (hemat bandwidth) ---------- */
+/* ---------- Filter "Bisa diputar" Tanpa Menunggu Loading ---------- */
 
 let checkRunId = 0;
 let refreshTimer = null;
@@ -309,8 +370,10 @@ function scheduleRefresh() {
     refreshTimer = null;
     localStorage.setItem(STORAGE_KEYS.STATUS, JSON.stringify(state.status));
     populateGroups();
-    renderChannelList();
-  }, 800);
+    if (state.selectedGroup === "ONLINE") {
+      renderChannelList();
+    }
+  }, 1000);
 }
 
 function isDashChannel(ch) {
@@ -331,9 +394,8 @@ async function checkChannel(ch) {
   }
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 4500);
+  const timer = setTimeout(() => controller.abort(), 3500);
   try {
-    // Coba cek langsung dulu jika tidak butuh header khusus agar tidak membebani proxy
     const needProxy = Boolean(ch.ref || ch.ua);
     let res;
     if (!needProxy) {
@@ -377,42 +439,53 @@ async function runChecks(force = false) {
   const queue = state.channels.filter((ch) => force || !state.status[ch.url]);
   if (!queue.length) return;
 
-  let idx = 0;
-  const worker = async () => {
-    while (idx < queue.length && runId === checkRunId) {
-      // Beri prioritas penuh ke pemutar video saat sedang memuat saluran
-      while (state.isBuffering && runId === checkRunId) {
-        await new Promise((r) => setTimeout(r, 400));
-      }
-      if (runId !== checkRunId) return;
+  for (let i = 0; i < queue.length; i++) {
+    if (runId !== checkRunId) return;
 
-      const ch = queue[idx++];
-      const result = await checkChannel(ch);
-      if (runId !== checkRunId) return;
+    while (
+      runId === checkRunId &&
+      (state.isBuffering || Date.now() - state.lastPlayTimestamp < 2500)
+    ) {
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    if (runId !== checkRunId) return;
+
+    const ch = queue[i];
+    if (!force && state.status[ch.url]) continue;
+
+    const result = await checkChannel(ch);
+    if (runId !== checkRunId) return;
+
+    if (!state.status[ch.url] || force) {
       state.status[ch.url] = result;
       scheduleRefresh();
     }
-  };
 
-  // Gunakan maksimal 2 worker ringan agar koneksi utama tetap lega
-  await Promise.all([worker(), worker()]);
+    await new Promise((r) => setTimeout(r, 250));
+  }
 
   if (runId === checkRunId) {
     scheduleRefresh();
   }
 }
 
-/* ---------- Daftar channel ---------- */
+/* ---------- Daftar channel & Kategori ---------- */
+
+function getCategoryStats() {
+  const counts = {};
+  state.channels.forEach((ch) => {
+    const g = ch.group || "Umum";
+    counts[g] = (counts[g] || 0) + 1;
+  });
+  return counts;
+}
 
 function populateGroups() {
   const groupSelect = $("groupFilter");
   if (!groupSelect) return;
 
-  const groups = new Set(["ALL", "ONLINE", "FAVORITES"]);
-  state.channels.forEach((ch) => {
-    if (ch.group) groups.add(ch.group);
-  });
-
+  const counts = getCategoryStats();
+  const groups = new Set(["ALL", "ONLINE", "FAVORITES", ...Object.keys(counts)]);
   const okCount = state.channels.filter((c) => state.status[c.url] === "ok").length;
 
   groupSelect.innerHTML = "";
@@ -422,11 +495,55 @@ function populateGroups() {
     if (group === "ALL") opt.textContent = `Semua Grup (${state.channels.length})`;
     else if (group === "ONLINE") opt.textContent = `✔ Bisa diputar (${okCount})`;
     else if (group === "FAVORITES") opt.textContent = `★ Favorit (${state.favorites.length})`;
-    else opt.textContent = group;
+    else opt.textContent = `${group} (${counts[group] || 0})`;
     groupSelect.appendChild(opt);
   });
 
+  if (!groups.has(state.selectedGroup)) {
+    state.selectedGroup = "ALL";
+  }
   groupSelect.value = state.selectedGroup;
+  renderCategoryModal();
+}
+
+function renderCategoryModal() {
+  const listEl = $("categoryModalList");
+  const badgeEl = $("categoryCountBadge");
+  if (!listEl) return;
+
+  const counts = getCategoryStats();
+  const customGroups = Object.keys(counts);
+  const okCount = state.channels.filter((c) => state.status[c.url] === "ok").length;
+
+  if (badgeEl) {
+    badgeEl.textContent = `${customGroups.length} Kategori`;
+  }
+
+  const entries = [
+    { key: "ALL", label: "Semua Grup", count: state.channels.length },
+    { key: "ONLINE", label: "✔ Bisa diputar", count: okCount },
+    { key: "FAVORITES", label: "★ Favorit", count: state.favorites.length },
+    ...customGroups.map((g) => ({ key: g, label: g, count: counts[g] })),
+  ];
+
+  listEl.innerHTML = "";
+  entries.forEach((entry) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "cat-item" + (state.selectedGroup === entry.key ? " active" : "");
+    btn.innerHTML = `
+      <span>${escapeHtml(entry.label)}</span>
+      <span class="cat-count-pill">[ ${entry.count} ]</span>
+    `;
+    btn.onclick = () => {
+      state.selectedGroup = entry.key;
+      if ($("groupFilter")) $("groupFilter").value = entry.key;
+      renderChannelList();
+      renderCategoryModal();
+      $("categoryModal")?.classList.add("hidden");
+    };
+    listEl.appendChild(btn);
+  });
 }
 
 function toggleFavorite(url, event) {
@@ -450,13 +567,6 @@ function escapeHtml(str) {
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
-}
-
-function statusLabel(url) {
-  const s = state.status[url];
-  if (s === "ok") return " · ✔ aktif";
-  if (s === "fail") return " · ✕ mati";
-  return "";
 }
 
 function renderChannelList() {
@@ -491,7 +601,7 @@ function renderChannelList() {
     empty.className = "empty-state";
     empty.textContent =
       state.selectedGroup === "ONLINE"
-        ? "Belum ada saluran aktif yang terdeteksi. Tunggu pemeriksaan selesai."
+        ? "Belum ada saluran di daftar Bisa diputar. Putar saluran dari Semua Grup atau tunggu beberapa saat."
         : "Tidak ada saluran yang cocok.";
     listEl.appendChild(empty);
     return;
@@ -503,7 +613,6 @@ function renderChannelList() {
     const item = document.createElement("div");
     item.className = "channel-item";
     item.tabIndex = 0;
-    if (state.status[ch.url] === "fail") item.style.opacity = "0.45";
 
     if (state.currentChannel && state.currentChannel.url === ch.url) {
       item.classList.add("active");
@@ -511,6 +620,7 @@ function renderChannelList() {
 
     const isFav = state.favorites.includes(ch.url);
     const dashTag = isDashChannel(ch) ? " · MPD" : "";
+    const okTag = state.status[ch.url] === "ok" ? " · ✔" : "";
 
     item.innerHTML = `
       <div class="channel-info">
@@ -521,7 +631,7 @@ function renderChannelList() {
         }
         <div class="channel-meta">
           <div class="channel-name">${escapeHtml(ch.name)}</div>
-          <div class="channel-group">${escapeHtml(ch.group)}${dashTag}${statusLabel(ch.url)}</div>
+          <div class="channel-group">${escapeHtml(ch.group)}${dashTag}${okTag}</div>
         </div>
       </div>
       <button type="button" class="fav-btn ${isFav ? "is-fav" : ""}" title="Favorit">
@@ -617,6 +727,14 @@ async function stopActivePlayers() {
   }
 }
 
+function markChannelStatus(url, result) {
+  if (!url) return;
+  state.status[url] = result;
+  localStorage.setItem(STORAGE_KEYS.STATUS, JSON.stringify(state.status));
+  populateGroups();
+  renderChannelList();
+}
+
 /* ---------- Pemutaran Cepat (Fast-Zapping) ---------- */
 
 async function playChannel(channel, retryAltMode = false) {
@@ -626,11 +744,10 @@ async function playChannel(channel, retryAltMode = false) {
   const myToken = ++state.playToken;
   state.currentChannel = channel;
   state.isBuffering = true;
+  state.lastPlayTimestamp = Date.now();
   localStorage.setItem(STORAGE_KEYS.LAST_CHANNEL, JSON.stringify(channel));
   renderChannelList();
 
-  // Jika saluran tidak butuh Referer/User-Agent khusus, coba langsung (direct) dulu
-  // agar bebas latensi proxy; jika diblokir CORS baru pindah ke proxy.
   const hasCustomHeaders = Boolean(channel.ref || channel.ua);
   let useProxyNow;
   if (!hasCustomHeaders) {
@@ -644,7 +761,6 @@ async function playChannel(channel, retryAltMode = false) {
   await stopActivePlayers();
   if (myToken !== state.playToken) return;
 
-  /* ----- Jalur 1: MPEG-DASH (.mpd) via Shaka Player ----- */
   if (isDashChannel(channel)) {
     if (!window.shaka) {
       state.isBuffering = false;
@@ -673,7 +789,7 @@ async function playChannel(channel, retryAltMode = false) {
 
     player.configure({
       abr: {
-        defaultBandwidthEstimate: 450000, // mulai dari kualitas ringan agar gambar langsung muncul
+        defaultBandwidthEstimate: 450000,
       },
       streaming: {
         bufferingGoal: 6,
@@ -706,8 +822,7 @@ async function playChannel(channel, retryAltMode = false) {
       if (myToken !== state.playToken) return;
       video.play().catch(() => {});
       state.isBuffering = false;
-      state.status[channel.url] = "ok";
-      scheduleRefresh();
+      markChannelStatus(channel.url, "ok");
       showStatus(`Tayang: ${channel.name}`, true);
     } catch (_) {
       if (myToken !== state.playToken) return;
@@ -716,8 +831,7 @@ async function playChannel(channel, retryAltMode = false) {
         await playChannel(channel, true);
       } else {
         state.isBuffering = false;
-        state.status[channel.url] = "fail";
-        scheduleRefresh();
+        markChannelStatus(channel.url, "fail");
         showStatus(`Siaran .mpd offline / terkunci DRM: ${channel.name}`, true);
         await stopActivePlayers();
       }
@@ -725,14 +839,13 @@ async function playChannel(channel, retryAltMode = false) {
     return;
   }
 
-  /* ----- Jalur 2: HLS (.m3u8) & Stream Langsung ----- */
   const streamUrl = pakaiProxy(channel.url, useProxyNow, channel.ref, channel.ua);
 
   if (window.Hls && Hls.isSupported()) {
     const hls = new Hls({
       enableWorker: true,
       lowLatencyMode: true,
-      startLevel: 0, // buka resolusi tercepat dulu agar gambar langsung tampil, lalu naik otomatis
+      startLevel: 0,
       maxBufferLength: 6,
       maxMaxBufferLength: 14,
       maxBufferSize: 10 * 1000 * 1000,
@@ -752,8 +865,7 @@ async function playChannel(channel, retryAltMode = false) {
       if (myToken !== state.playToken) return;
       video.play().catch(() => {});
       state.isBuffering = false;
-      state.status[channel.url] = "ok";
-      scheduleRefresh();
+      markChannelStatus(channel.url, "ok");
       showStatus(`Tayang: ${channel.name}`, true);
     });
 
@@ -765,8 +877,7 @@ async function playChannel(channel, retryAltMode = false) {
           playChannel(channel, true);
         } else {
           state.isBuffering = false;
-          state.status[channel.url] = "fail";
-          scheduleRefresh();
+          markChannelStatus(channel.url, "fail");
           showStatus(`Siaran offline / diblokir: ${channel.name}`, true);
           hls.destroy();
         }
@@ -776,6 +887,7 @@ async function playChannel(channel, retryAltMode = false) {
     video.src = streamUrl;
     video.play().catch(() => {});
     state.isBuffering = false;
+    markChannelStatus(channel.url, "ok");
     showStatus(`Tayang: ${channel.name}`, true);
   } else {
     state.isBuffering = false;
@@ -833,6 +945,7 @@ function updateProxyButtonUI() {
 
 function initApp() {
   applyTheme(getSavedTheme());
+  applyAppLogo(localStorage.getItem(STORAGE_KEYS.LOGO) || "");
 
   const loadBtn = $("loadBtn");
   const playlistInput = $("playlistInput");
@@ -843,9 +956,66 @@ function initApp() {
     });
   }
 
+  // Muat file .m3u / .m3u8 lokal dari HP
+  $("fileLoadBtn")?.addEventListener("click", () => $("playlistFileInput")?.click());
+  $("playlistFileInput")?.addEventListener("change", (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const text = String(reader.result || "");
+      loadPlaylistSource(text);
+    };
+    reader.readAsText(file);
+    e.target.value = "";
+  });
+
+  // Upload & URL Logo TV NZM
+  $("appLogoFile")?.addEventListener("change", (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const maxDim = 256;
+      const ratio = Math.min(1, maxDim / Math.max(img.width, img.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(img.width * ratio));
+      canvas.height = Math.max(1, Math.round(img.height * ratio));
+      canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+      saveAppLogo(canvas.toDataURL("image/png"));
+      URL.revokeObjectURL(url);
+    };
+    img.onerror = () => showStatus("Gambar logo tidak dapat dibaca");
+    img.src = url;
+    e.target.value = "";
+  });
+
+  $("appLogoApply")?.addEventListener("click", () => {
+    const u = ($("appLogoUrl")?.value || "").trim();
+    if (u) saveAppLogo(u);
+  });
+
+  $("appLogoClear")?.addEventListener("click", () => {
+    if ($("appLogoUrl")) $("appLogoUrl").value = "";
+    saveAppLogo("");
+  });
+
+  // Modal Pilih Kategori
+  const catModal = $("categoryModal");
+  $("categorySheetBtn")?.addEventListener("click", () => {
+    renderCategoryModal();
+    catModal?.classList.remove("hidden");
+  });
+  $("closeCategoryBtn")?.addEventListener("click", () => catModal?.classList.add("hidden"));
+  catModal?.addEventListener("click", (e) => {
+    if (e.target === catModal) catModal.classList.add("hidden");
+  });
+
   $("groupFilter")?.addEventListener("change", (e) => {
     state.selectedGroup = e.target.value;
     renderChannelList();
+    renderCategoryModal();
   });
 
   $("searchInput")?.addEventListener("input", (e) => {
@@ -868,6 +1038,9 @@ function initApp() {
   $("layoutModalBtn")?.addEventListener("click", () => modal?.classList.remove("hidden"));
   $("closeLayoutBtn")?.addEventListener("click", () => modal?.classList.add("hidden"));
   $("saveLayoutBtn")?.addEventListener("click", () => modal?.classList.add("hidden"));
+  modal?.addEventListener("click", (e) => {
+    if (e.target === modal) modal.classList.add("hidden");
+  });
 
   const handleThemeChange = () => {
     applyTheme({
@@ -885,6 +1058,15 @@ function initApp() {
       $(id)?.addEventListener("change", handleThemeChange);
     }
   );
+
+  $("goldThemePresetBtn")?.addEventListener("click", () => {
+    applyTheme({
+      ...GOLD_THEME,
+      layoutMode: $("layoutModeSelect")?.value || "side",
+      marqueeText: $("marqueeInput")?.value || GOLD_THEME.marqueeText,
+    });
+    showStatus("Tema Hitam & Emas diterapkan");
+  });
 
   $("resetThemeBtn")?.addEventListener("click", () => {
     applyTheme(DEFAULT_THEME);
@@ -929,13 +1111,6 @@ function initApp() {
   const savedChannels = readJSON(STORAGE_KEYS.CHANNELS, []);
   if (savedChannels.length) {
     state.channels = savedChannels;
-
-    const statusTime = Number(localStorage.getItem(STORAGE_KEYS.STATUS_TIME) || 0);
-    if (Date.now() - statusTime > STATUS_MAX_AGE) {
-      state.status = {};
-      localStorage.setItem(STORAGE_KEYS.STATUS_TIME, String(Date.now()));
-    }
-
     populateGroups();
     renderChannelList();
     runChecks();
