@@ -84,23 +84,90 @@ jobs:
               f.write('<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#09090b</color>\n</resources>\n')
           PY
 
-      - name: Izinkan HTTP & Pasang Native Fullscreen + Native HTTP Bridge
+      - name: Konfigurasi TV Box, HTTP, Media3 ExoPlayer & Native Bridge
         run: |
-          MANIFEST="android/app/src/main/AndroidManifest.xml"
-          sed -i 's/<application/<application android:usesCleartextTraffic="true"/g' $MANIFEST
+          node -e '
+            const fs = require("fs");
+            const p = "android/app/src/main/AndroidManifest.xml";
+            let m = fs.readFileSync(p, "utf8");
+            if (!m.includes("android.software.leanback")) {
+              m = m.replace(
+                "<application",
+                "<uses-feature android:name=\"android.software.leanback\" android:required=\"false\" />\n    <uses-feature android:name=\"android.hardware.touchscreen\" android:required=\"false\" />\n    <application"
+              );
+            }
+            if (!m.includes("usesCleartextTraffic")) {
+              m = m.replace("<application", "<application android:usesCleartextTraffic=\"true\"");
+            }
+            if (!m.includes("LEANBACK_LAUNCHER")) {
+              m = m.replace(
+                "<category android:name=\"android.intent.category.LAUNCHER\" />",
+                "<category android:name=\"android.intent.category.LAUNCHER\" />\n                <category android:name=\"android.intent.category.LEANBACK_LAUNCHER\" />"
+              );
+            }
+            fs.writeFileSync(p, m);
+          '
+
+          node -e '
+            const fs = require("fs");
+            const p = "android/app/build.gradle";
+            let g = fs.readFileSync(p, "utf8");
+            if (!g.includes("media3-exoplayer")) {
+              g += "\ndependencies {\n    implementation \"androidx.media3:media3-exoplayer:1.3.1\"\n    implementation \"androidx.media3:media3-exoplayer-hls:1.3.1\"\n    implementation \"androidx.media3:media3-exoplayer-dash:1.3.1\"\n    implementation \"androidx.media3:media3-ui:1.3.1\"\n    implementation \"androidx.media3:media3-datasource:1.3.1\"\n}\n";
+              fs.writeFileSync(p, g);
+            }
+          '
 
           cat << 'EOF' > android/app/src/main/java/com/nizam/tvnzm/MainActivity.java
           package com.nizam.tvnzm;
 
           import android.content.pm.ActivityInfo;
           import android.graphics.Color;
+          import android.graphics.drawable.GradientDrawable;
+          import android.graphics.drawable.StateListDrawable;
+          import android.net.Uri;
           import android.os.Build;
           import android.os.Bundle;
+          import android.text.TextUtils;
+          import android.util.Base64;
+          import android.util.TypedValue;
+          import android.view.Gravity;
+          import android.view.KeyEvent;
           import android.view.View;
+          import android.view.ViewGroup;
           import android.view.WindowManager;
           import android.webkit.JavascriptInterface;
           import android.webkit.WebSettings;
           import android.webkit.WebView;
+          import android.widget.Button;
+          import android.widget.FrameLayout;
+          import android.widget.LinearLayout;
+          import android.widget.ProgressBar;
+          import android.widget.TextView;
+          import androidx.activity.OnBackPressedCallback;
+          import androidx.media3.common.C;
+          import androidx.media3.common.MediaItem;
+          import androidx.media3.common.MimeTypes;
+          import androidx.media3.common.PlaybackException;
+          import androidx.media3.common.Player;
+          import androidx.media3.datasource.DefaultHttpDataSource;
+          import androidx.media3.datasource.HttpDataSource;
+          import androidx.media3.exoplayer.DefaultLoadControl;
+          import androidx.media3.exoplayer.ExoPlayer;
+          import androidx.media3.exoplayer.dash.DashMediaSource;
+          import androidx.media3.exoplayer.drm.DefaultDrmSessionManager;
+          import androidx.media3.exoplayer.drm.DrmSessionManager;
+          import androidx.media3.exoplayer.drm.DrmSessionManagerProvider;
+          import androidx.media3.exoplayer.drm.FrameworkMediaDrm;
+          import androidx.media3.exoplayer.drm.HttpMediaDrmCallback;
+          import androidx.media3.exoplayer.drm.LocalMediaDrmCallback;
+          import androidx.media3.exoplayer.hls.HlsMediaSource;
+          import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
+          import androidx.media3.exoplayer.source.MediaSource;
+          import androidx.media3.exoplayer.source.ProgressiveMediaSource;
+          import androidx.media3.extractor.DefaultExtractorsFactory;
+          import androidx.media3.ui.AspectRatioFrameLayout;
+          import androidx.media3.ui.PlayerView;
           import com.getcapacitor.BridgeActivity;
           import org.json.JSONObject;
           import java.io.ByteArrayOutputStream;
@@ -108,12 +175,38 @@ jobs:
           import java.net.HttpURLConnection;
           import java.net.URL;
           import java.nio.charset.StandardCharsets;
+          import java.util.HashMap;
+          import java.util.Map;
+          import java.util.UUID;
           import java.util.concurrent.ConcurrentHashMap;
+          import java.util.concurrent.ExecutorService;
+          import java.util.concurrent.Executors;
 
           public class MainActivity extends BridgeActivity {
               private boolean jsInjected = false;
               private boolean isNativeFs = false;
+              private boolean isNativePlayerOpen = false;
               private final ConcurrentHashMap<Integer, String> responseBodies = new ConcurrentHashMap<>();
+              private final ExecutorService checkPool = Executors.newFixedThreadPool(32);
+
+              // Komponen Native ExoPlayer (Media3)
+              private FrameLayout nativeOverlay;
+              private PlayerView nativePlayerView;
+              private ExoPlayer exoPlayer;
+              private LinearLayout nativeTopBar;
+              private TextView nativeTitle;
+              private Button nativeAspectBtn;
+              private Button nativeNextBtn;
+              private ProgressBar nativeSpinner;
+              private LinearLayout nativeErrorBox;
+              private TextView nativeErrorText;
+              private Button nativeErrorNextBtn;
+              private int nativeResizeIdx = 0;
+
+              private String currentPayloadJson = "";
+              private String currentStreamUrl = "";
+              private boolean nativeAltTried = false;
+              private boolean currentOkReported = false;
 
               @Override
               public void onCreate(Bundle savedInstanceState) {
@@ -125,6 +218,8 @@ jobs:
                       lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
                       getWindow().setAttributes(lp);
                   }
+                  setupNativePlayerOverlay();
+                  setupBackHandler();
                   attachNativeBridge();
               }
 
@@ -132,6 +227,36 @@ jobs:
               public void onStart() {
                   super.onStart();
                   attachNativeBridge();
+              }
+
+              @Override
+              public void onPause() {
+                  if (exoPlayer != null) {
+                      exoPlayer.setPlayWhenReady(false);
+                  }
+                  super.onPause();
+              }
+
+              @Override
+              public void onDestroy() {
+                  releaseExoPlayer();
+                  checkPool.shutdownNow();
+                  super.onDestroy();
+              }
+
+              private void setupBackHandler() {
+                  getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+                      @Override
+                      public void handleOnBackPressed() {
+                          if (isNativePlayerOpen) {
+                              closeNativePlayer(false);
+                          } else {
+                              setEnabled(false);
+                              getOnBackPressedDispatcher().onBackPressed();
+                              setEnabled(true);
+                          }
+                      }
+                  });
               }
 
               private void attachNativeBridge() {
@@ -156,7 +281,7 @@ jobs:
                           | View.SYSTEM_UI_FLAG_FULLSCREEN
                       );
                   } else {
-                      getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+                      getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
                       decorView.setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
                   }
               }
@@ -164,12 +289,516 @@ jobs:
               @Override
               public void onWindowFocusChanged(boolean hasFocus) {
                   super.onWindowFocusChanged(hasFocus);
-                  if (hasFocus && isNativeFs) {
+                  if (hasFocus && (isNativeFs || isNativePlayerOpen)) {
                       applyImmersive(true);
                   }
               }
 
+              @Override
+              public boolean dispatchKeyEvent(KeyEvent event) {
+                  if (isNativePlayerOpen && event.getAction() == KeyEvent.ACTION_DOWN) {
+                      int code = event.getKeyCode();
+                      if (code == KeyEvent.KEYCODE_CHANNEL_UP || code == KeyEvent.KEYCODE_PAGE_UP || code == KeyEvent.KEYCODE_MEDIA_PREVIOUS) {
+                          stepNativeChannel(-1);
+                          return true;
+                      }
+                      if (code == KeyEvent.KEYCODE_CHANNEL_DOWN || code == KeyEvent.KEYCODE_PAGE_DOWN || code == KeyEvent.KEYCODE_MEDIA_NEXT) {
+                          stepNativeChannel(1);
+                          return true;
+                      }
+                      if (code == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE && exoPlayer != null) {
+                          exoPlayer.setPlayWhenReady(!exoPlayer.getPlayWhenReady());
+                          return true;
+                      }
+                      if (code == KeyEvent.KEYCODE_MENU) {
+                          showNativeTopBar(true);
+                          if (nativePlayerView != null) nativePlayerView.showController();
+                          if (nativeNextBtn != null) nativeNextBtn.requestFocus();
+                          return true;
+                      }
+                      if (code == KeyEvent.KEYCODE_DPAD_UP && nativeTopBar != null && nativeTopBar.getVisibility() != View.VISIBLE) {
+                          showNativeTopBar(true);
+                          if (nativePlayerView != null) nativePlayerView.showController();
+                          if (nativeNextBtn != null) nativeNextBtn.requestFocus();
+                          return true;
+                      }
+                      if ((code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER)
+                              && nativeTopBar != null && nativeTopBar.getVisibility() != View.VISIBLE
+                              && nativeErrorBox != null && nativeErrorBox.getVisibility() != View.VISIBLE) {
+                          showNativeTopBar(true);
+                          if (nativePlayerView != null) nativePlayerView.showController();
+                      }
+                  }
+                  return super.dispatchKeyEvent(event);
+              }
+
+              private int dp(int v) {
+                  return Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics()));
+              }
+
+              private StateListDrawable makeGoldButtonBg() {
+                  GradientDrawable normal = new GradientDrawable();
+                  normal.setColor(Color.parseColor("#B318181B"));
+                  normal.setCornerRadius(dp(8));
+                  normal.setStroke(dp(1), Color.parseColor("#66D4AF37"));
+
+                  GradientDrawable focused = new GradientDrawable();
+                  focused.setColor(Color.parseColor("#FFD4AF37"));
+                  focused.setCornerRadius(dp(8));
+                  focused.setStroke(dp(2), Color.WHITE);
+
+                  GradientDrawable pressed = new GradientDrawable();
+                  pressed.setColor(Color.parseColor("#FFE5C158"));
+                  pressed.setCornerRadius(dp(8));
+
+                  StateListDrawable list = new StateListDrawable();
+                  list.addState(new int[]{android.R.attr.state_focused}, focused);
+                  list.addState(new int[]{android.R.attr.state_pressed}, pressed);
+                  list.addState(new int[]{}, normal);
+                  return list;
+              }
+
+              private Button makeTopBtn(String label) {
+                  Button b = new Button(this);
+                  b.setText(label);
+                  b.setAllCaps(false);
+                  b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+                  b.setTextColor(Color.WHITE);
+                  b.setMinWidth(0);
+                  b.setMinimumWidth(0);
+                  b.setMinHeight(0);
+                  b.setMinimumHeight(0);
+                  b.setPadding(dp(10), dp(6), dp(10), dp(6));
+                  b.setBackground(makeGoldButtonBg());
+                  b.setFocusable(true);
+                  b.setOnFocusChangeListener(new View.OnFocusChangeListener() {
+                      @Override
+                      public void onFocusChange(View v, boolean hasFocus) {
+                          b.setTextColor(hasFocus ? Color.BLACK : Color.WHITE);
+                      }
+                  });
+                  LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                      ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                  );
+                  lp.leftMargin = dp(6);
+                  b.setLayoutParams(lp);
+                  return b;
+              }
+
+              private void setupNativePlayerOverlay() {
+                  nativeOverlay = new FrameLayout(this);
+                  nativeOverlay.setBackgroundColor(Color.BLACK);
+                  nativeOverlay.setVisibility(View.GONE);
+                  nativeOverlay.setClickable(true);
+
+                  nativePlayerView = new PlayerView(this);
+                  nativePlayerView.setBackgroundColor(Color.BLACK);
+                  nativePlayerView.setUseController(true);
+                  nativePlayerView.setKeepScreenOn(true);
+                  nativePlayerView.setFocusable(true);
+                  nativePlayerView.setFocusableInTouchMode(true);
+                  nativePlayerView.setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER);
+                  nativePlayerView.setControllerVisibilityListener(new PlayerView.ControllerVisibilityListener() {
+                      @Override
+                      public void onVisibilityChanged(int visibility) {
+                          if (nativeErrorBox != null && nativeErrorBox.getVisibility() == View.VISIBLE) {
+                              showNativeTopBar(true);
+                          } else {
+                              showNativeTopBar(visibility == View.VISIBLE);
+                          }
+                      }
+                  });
+                  nativeOverlay.addView(nativePlayerView, new FrameLayout.LayoutParams(
+                      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+                  ));
+
+                  nativeSpinner = new ProgressBar(this);
+                  nativeSpinner.setVisibility(View.GONE);
+                  FrameLayout.LayoutParams spLp = new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.CENTER);
+                  nativeOverlay.addView(nativeSpinner, spLp);
+
+                  // Panel error interaktif (touch & remote)
+                  nativeErrorBox = new LinearLayout(this);
+                  nativeErrorBox.setOrientation(LinearLayout.VERTICAL);
+                  nativeErrorBox.setGravity(Gravity.CENTER_HORIZONTAL);
+                  nativeErrorBox.setPadding(dp(20), dp(16), dp(20), dp(16));
+                  GradientDrawable errBg = new GradientDrawable();
+                  errBg.setColor(Color.parseColor("#E6121216"));
+                  errBg.setCornerRadius(dp(12));
+                  errBg.setStroke(dp(1), Color.parseColor("#FFD4AF37"));
+                  nativeErrorBox.setBackground(errBg);
+                  nativeErrorBox.setVisibility(View.GONE);
+
+                  nativeErrorText = new TextView(this);
+                  nativeErrorText.setTextColor(Color.WHITE);
+                  nativeErrorText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+                  nativeErrorText.setGravity(Gravity.CENTER);
+                  LinearLayout.LayoutParams etLp = new LinearLayout.LayoutParams(
+                      ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                  );
+                  etLp.bottomMargin = dp(12);
+                  nativeErrorBox.addView(nativeErrorText, etLp);
+
+                  LinearLayout errActions = new LinearLayout(this);
+                  errActions.setOrientation(LinearLayout.HORIZONTAL);
+                  errActions.setGravity(Gravity.CENTER);
+
+                  Button btnRetry = makeTopBtn("Coba Lagi");
+                  btnRetry.setOnClickListener(v -> {
+                      if (!currentPayloadJson.isEmpty()) {
+                          startNativeFromJson(currentPayloadJson, null);
+                      }
+                  });
+                  Button btnWebFallback = makeTopBtn("Coba Web/Proxy");
+                  btnWebFallback.setOnClickListener(v -> closeNativePlayer(true));
+                  nativeErrorNextBtn = makeTopBtn("Channel Berikutnya");
+                  nativeErrorNextBtn.setOnClickListener(v -> stepNativeChannel(1));
+
+                  errActions.addView(btnRetry);
+                  errActions.addView(btnWebFallback);
+                  errActions.addView(nativeErrorNextBtn);
+                  nativeErrorBox.addView(errActions);
+
+                  FrameLayout.LayoutParams ebLp = new FrameLayout.LayoutParams(
+                      ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER
+                  );
+                  ebLp.leftMargin = dp(20);
+                  ebLp.rightMargin = dp(20);
+                  nativeOverlay.addView(nativeErrorBox, ebLp);
+
+                  // Bar kontrol atas
+                  nativeTopBar = new LinearLayout(this);
+                  nativeTopBar.setOrientation(LinearLayout.HORIZONTAL);
+                  nativeTopBar.setGravity(Gravity.CENTER_VERTICAL);
+                  nativeTopBar.setPadding(dp(14), dp(10), dp(14), dp(10));
+                  GradientDrawable topBg = new GradientDrawable(
+                      GradientDrawable.Orientation.TOP_BOTTOM,
+                      new int[]{Color.parseColor("#E609090B"), Color.parseColor("#00000000")}
+                  );
+                  nativeTopBar.setBackground(topBg);
+
+                  nativeTitle = new TextView(this);
+                  nativeTitle.setTextColor(Color.parseColor("#FFD4AF37"));
+                  nativeTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+                  nativeTitle.setSingleLine(true);
+                  nativeTitle.setEllipsize(TextUtils.TruncateAt.END);
+                  LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                  nativeTitle.setLayoutParams(tLp);
+                  nativeTopBar.addView(nativeTitle);
+
+                  Button btnPrev = makeTopBtn("◀");
+                  btnPrev.setOnClickListener(v -> stepNativeChannel(-1));
+                  nativeNextBtn = makeTopBtn("▶");
+                  nativeNextBtn.setOnClickListener(v -> stepNativeChannel(1));
+                  nativeAspectBtn = makeTopBtn("Pas");
+                  nativeAspectBtn.setOnClickListener(v -> cycleAspect());
+                  Button btnWeb = makeTopBtn("Web");
+                  btnWeb.setOnClickListener(v -> closeNativePlayer(true));
+                  Button btnClose = makeTopBtn("✕");
+                  btnClose.setOnClickListener(v -> closeNativePlayer(false));
+
+                  nativeTopBar.addView(btnPrev);
+                  nativeTopBar.addView(nativeNextBtn);
+                  nativeTopBar.addView(nativeAspectBtn);
+                  nativeTopBar.addView(btnWeb);
+                  nativeTopBar.addView(btnClose);
+
+                  nativeOverlay.addView(nativeTopBar, new FrameLayout.LayoutParams(
+                      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP
+                  ));
+
+                  ViewGroup root = findViewById(android.R.id.content);
+                  if (root != null) {
+                      root.addView(nativeOverlay, new FrameLayout.LayoutParams(
+                          ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+                      ));
+                  }
+              }
+
+              private void showNativeTopBar(boolean show) {
+                  if (nativeTopBar != null) {
+                      nativeTopBar.setVisibility(show ? View.VISIBLE : View.GONE);
+                  }
+              }
+
+              private void cycleAspect() {
+                  nativeResizeIdx = (nativeResizeIdx + 1) % 3;
+                  if (nativeResizeIdx == 0) {
+                      nativePlayerView.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT);
+                      nativeAspectBtn.setText("Pas");
+                  } else if (nativeResizeIdx == 1) {
+                      nativePlayerView.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_ZOOM);
+                      nativeAspectBtn.setText("Penuh");
+                  } else {
+                      nativePlayerView.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FILL);
+                      nativeAspectBtn.setText("Regang");
+                  }
+              }
+
+              private void evalJs(final String js) {
+                  runOnUiThread(new Runnable() {
+                      @Override
+                      public void run() {
+                          if (bridge != null && bridge.getWebView() != null) {
+                              bridge.getWebView().evaluateJavascript(js, null);
+                          }
+                      }
+                  });
+              }
+
+              private void reportStatusToJs(String url, String status, String reason) {
+                  if (url == null || url.isEmpty()) return;
+                  evalJs("window.__tvNzmNativeStatus && window.__tvNzmNativeStatus("
+                      + JSONObject.quote(url) + ","
+                      + JSONObject.quote(status) + ","
+                      + JSONObject.quote(reason != null ? reason : "") + ");");
+              }
+
+              private void stepNativeChannel(int offset) {
+                  evalJs("window.__tvNzmNativeStep && window.__tvNzmNativeStep(" + offset + ");");
+              }
+
+              private void ensureExoPlayer() {
+                  if (exoPlayer != null) return;
+                  DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
+                      .setBufferDurationsMs(15000, 50000, 2000, 4000)
+                      .setPrioritizeTimeOverSizeThresholds(true)
+                      .build();
+
+                  exoPlayer = new ExoPlayer.Builder(this)
+                      .setLoadControl(loadControl)
+                      .build();
+
+                  exoPlayer.addListener(new Player.Listener() {
+                      @Override
+                      public void onPlaybackStateChanged(int playbackState) {
+                          if (playbackState == Player.STATE_BUFFERING) {
+                              nativeSpinner.setVisibility(View.VISIBLE);
+                          } else if (playbackState == Player.STATE_READY) {
+                              nativeSpinner.setVisibility(View.GONE);
+                              nativeErrorBox.setVisibility(View.GONE);
+                              if (!currentOkReported && exoPlayer != null && exoPlayer.getPlayWhenReady()) {
+                                  currentOkReported = true;
+                                  reportStatusToJs(currentStreamUrl, "ok", "");
+                              }
+                          } else {
+                              nativeSpinner.setVisibility(View.GONE);
+                          }
+                      }
+
+                      @Override
+                      public void onPlayerError(PlaybackException error) {
+                          nativeSpinner.setVisibility(View.GONE);
+                          String lowUrl = currentStreamUrl.toLowerCase();
+                          boolean explicitExt = lowUrl.contains(".mpd") || lowUrl.contains(".m3u8") || lowUrl.contains(".ts");
+                          if (!nativeAltTried && !explicitExt) {
+                              nativeAltTried = true;
+                              startNativeFromJson(currentPayloadJson, "hls");
+                              return;
+                          }
+                          int httpCode = 0;
+                          Throwable cause = error.getCause();
+                          while (cause != null) {
+                              if (cause instanceof HttpDataSource.InvalidResponseCodeException) {
+                                  httpCode = ((HttpDataSource.InvalidResponseCodeException) cause).responseCode;
+                                  break;
+                              }
+                              cause = cause.getCause();
+                          }
+                          String reason = (httpCode > 0 ? ("HTTP " + httpCode + " · ") : "") + error.getErrorCodeName();
+                          nativeErrorText.setText("Gagal memutar siaran\n" + reason);
+                          nativeErrorBox.setVisibility(View.VISIBLE);
+                          showNativeTopBar(true);
+                          if (nativeErrorNextBtn != null) nativeErrorNextBtn.requestFocus();
+                          reportStatusToJs(currentStreamUrl, "fail", reason);
+                      }
+                  });
+                  nativePlayerView.setPlayer(exoPlayer);
+              }
+
+              private byte[] hexToBytes(String hex) {
+                  String s = hex.trim().replace("-", "");
+                  if (s.length() % 2 != 0) s = "0" + s;
+                  int len = s.length();
+                  byte[] out = new byte[len / 2];
+                  for (int i = 0; i < len; i += 2) {
+                      out[i / 2] = (byte) ((Character.digit(s.charAt(i), 16) << 4)
+                          + Character.digit(s.charAt(i + 1), 16));
+                  }
+                  return out;
+              }
+
+              private DrmSessionManagerProvider buildDrmProvider(String licenseType, String licenseKey, DefaultHttpDataSource.Factory httpFactory) {
+                  if (licenseKey == null || licenseKey.trim().isEmpty()) return null;
+                  final String key = licenseKey.trim();
+                  final String type = licenseType != null ? licenseType.toLowerCase() : "";
+                  try {
+                      UUID uuid = type.contains("clearkey") ? C.CLEARKEY_UUID : C.WIDEVINE_UUID;
+                      DrmSessionManager mgr;
+                      if (!key.startsWith("http") && !key.startsWith("{") && key.contains(":")) {
+                          String[] parts = key.split(":");
+                          if (parts.length < 2) return null;
+                          String kidB64 = Base64.encodeToString(hexToBytes(parts[0]), Base64.URL_SAFE | Base64.NO_PADDING | Base64.NO_WRAP);
+                          String kB64 = Base64.encodeToString(hexToBytes(parts[1]), Base64.URL_SAFE | Base64.NO_PADDING | Base64.NO_WRAP);
+                          String jwk = "{\"keys\":[{\"kty\":\"oct\",\"k\":\"" + kB64 + "\",\"kid\":\"" + kidB64 + "\"}],\"type\":\"temporary\"}";
+                          uuid = C.CLEARKEY_UUID;
+                          mgr = new DefaultDrmSessionManager.Builder()
+                              .setUuidAndExoMediaDrmProvider(uuid, FrameworkMediaDrm.DEFAULT_PROVIDER)
+                              .setMultiSession(false)
+                              .build(new LocalMediaDrmCallback(jwk.getBytes(StandardCharsets.UTF_8)));
+                      } else if (key.startsWith("{")) {
+                          uuid = C.CLEARKEY_UUID;
+                          mgr = new DefaultDrmSessionManager.Builder()
+                              .setUuidAndExoMediaDrmProvider(uuid, FrameworkMediaDrm.DEFAULT_PROVIDER)
+                              .setMultiSession(false)
+                              .build(new LocalMediaDrmCallback(key.getBytes(StandardCharsets.UTF_8)));
+                      } else {
+                          mgr = new DefaultDrmSessionManager.Builder()
+                              .setUuidAndExoMediaDrmProvider(uuid, FrameworkMediaDrm.DEFAULT_PROVIDER)
+                              .setMultiSession(uuid.equals(C.WIDEVINE_UUID))
+                              .build(new HttpMediaDrmCallback(key, httpFactory));
+                      }
+                      final DrmSessionManager finalMgr = mgr;
+                      return new DrmSessionManagerProvider() {
+                          @Override
+                          public DrmSessionManager get(MediaItem mediaItem) {
+                              return finalMgr;
+                          }
+                      };
+                  } catch (Exception ignored) {
+                      return null;
+                  }
+              }
+
+              private void startNativeFromJson(String jsonPayload, String forceType) {
+                  try {
+                      JSONObject obj = new JSONObject(jsonPayload);
+                      String url = obj.optString("url", "").trim();
+                      String name = obj.optString("name", "Live TV");
+                      String ua = obj.optString("ua", "").trim();
+                      String ref = obj.optString("ref", "").trim();
+                      String licType = obj.optString("licenseType", "");
+                      String licKey = obj.optString("licenseKey", "");
+                      if (url.isEmpty()) return;
+
+                      if (forceType == null) {
+                          nativeAltTried = false;
+                      }
+                      currentPayloadJson = jsonPayload;
+                      currentStreamUrl = url;
+                      currentOkReported = false;
+
+                      nativeTitle.setText(name);
+                      nativeErrorBox.setVisibility(View.GONE);
+                      nativeSpinner.setVisibility(View.VISIBLE);
+                      nativeOverlay.setVisibility(View.VISIBLE);
+                      showNativeTopBar(true);
+
+                      isNativePlayerOpen = true;
+                      setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+                      applyImmersive(true);
+                      ensureExoPlayer();
+
+                      String effectiveUa = !ua.isEmpty() ? ua : "OTT Navigator/1.6.7.4";
+                      DefaultHttpDataSource.Factory httpFactory = new DefaultHttpDataSource.Factory()
+                          .setUserAgent(effectiveUa)
+                          .setAllowCrossProtocolRedirects(true)
+                          .setConnectTimeoutMs(10000)
+                          .setReadTimeoutMs(15000);
+
+                      Map<String, String> headers = new HashMap<>();
+                      if (!ref.isEmpty()) headers.put("Referer", ref);
+                      if (!headers.isEmpty()) httpFactory.setDefaultRequestProperties(headers);
+
+                      DrmSessionManagerProvider drmProvider = buildDrmProvider(licType, licKey, httpFactory);
+                      String low = url.toLowerCase();
+                      MediaSource mediaSource;
+
+                      if ("hls".equals(forceType) || low.contains(".m3u8") || low.contains("output=m3u8")) {
+                          MediaItem item = new MediaItem.Builder().setUri(Uri.parse(url)).setMimeType(MimeTypes.APPLICATION_M3U8).build();
+                          HlsMediaSource.Factory f = new HlsMediaSource.Factory(httpFactory).setAllowChunklessPreparation(true);
+                          if (drmProvider != null) f.setDrmSessionManagerProvider(drmProvider);
+                          mediaSource = f.createMediaSource(item);
+                      } else if (low.contains(".mpd")) {
+                          MediaItem item = new MediaItem.Builder().setUri(Uri.parse(url)).setMimeType(MimeTypes.APPLICATION_MPD).build();
+                          DashMediaSource.Factory f = new DashMediaSource.Factory(httpFactory);
+                          if (drmProvider != null) f.setDrmSessionManagerProvider(drmProvider);
+                          mediaSource = f.createMediaSource(item);
+                      } else if (low.contains(".ts") || low.contains("output=ts") || url.matches("(?i)^https?://[^/]+:\\d+/(live/)?[^/]+/[^/]+/\\d+$")) {
+                          MediaItem item = new MediaItem.Builder().setUri(Uri.parse(url)).setMimeType(MimeTypes.VIDEO_MP2T).build();
+                          ProgressiveMediaSource.Factory f = new ProgressiveMediaSource.Factory(httpFactory, new DefaultExtractorsFactory());
+                          if (drmProvider != null) f.setDrmSessionManagerProvider(drmProvider);
+                          mediaSource = f.createMediaSource(item);
+                      } else {
+                          MediaItem item = new MediaItem.Builder().setUri(Uri.parse(url)).build();
+                          DefaultMediaSourceFactory f = new DefaultMediaSourceFactory(httpFactory);
+                          if (drmProvider != null) f.setDrmSessionManagerProvider(drmProvider);
+                          mediaSource = f.createMediaSource(item);
+                      }
+
+                      exoPlayer.stop();
+                      exoPlayer.setMediaSource(mediaSource);
+                      exoPlayer.prepare();
+                      exoPlayer.setPlayWhenReady(true);
+                      nativePlayerView.requestFocus();
+                  } catch (Exception e) {
+                      nativeSpinner.setVisibility(View.GONE);
+                      nativeErrorText.setText("Error ExoPlayer: " + (e.getMessage() != null ? e.getMessage() : "tidak diketahui"));
+                      nativeErrorBox.setVisibility(View.VISIBLE);
+                      showNativeTopBar(true);
+                  }
+              }
+
+              private void releaseExoPlayer() {
+                  if (nativePlayerView != null) nativePlayerView.setPlayer(null);
+                  if (exoPlayer != null) {
+                      try { exoPlayer.release(); } catch (Exception ignored) {}
+                      exoPlayer = null;
+                  }
+              }
+
+              private void closeNativePlayer(boolean switchToWeb) {
+                  String lastUrl = currentStreamUrl;
+                  isNativePlayerOpen = false;
+                  releaseExoPlayer();
+                  if (nativeSpinner != null) nativeSpinner.setVisibility(View.GONE);
+                  if (nativeErrorBox != null) nativeErrorBox.setVisibility(View.GONE);
+                  if (nativeOverlay != null) nativeOverlay.setVisibility(View.GONE);
+                  if (!isNativeFs) {
+                      setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+                      applyImmersive(false);
+                  }
+                  evalJs("window.__tvNzmNativeClosed && window.__tvNzmNativeClosed("
+                      + JSONObject.quote(lastUrl != null ? lastUrl : "") + ","
+                      + (switchToWeb ? "true" : "false") + ");");
+              }
+
               public class NativeTVBridge {
+                  @JavascriptInterface
+                  public boolean hasNativePlayer() {
+                      return true;
+                  }
+
+                  @JavascriptInterface
+                  public void openPlayer(final String jsonPayload) {
+                      runOnUiThread(new Runnable() {
+                          @Override
+                          public void run() {
+                              startNativeFromJson(jsonPayload, null);
+                          }
+                      });
+                  }
+
+                  @JavascriptInterface
+                  public void closePlayer() {
+                      runOnUiThread(new Runnable() {
+                          @Override
+                          public void run() {
+                              if (isNativePlayerOpen) closeNativePlayer(false);
+                          }
+                      });
+                  }
+
                   @JavascriptInterface
                   public void setFullscreen(final boolean enable) {
                       runOnUiThread(new Runnable() {
@@ -179,7 +808,7 @@ jobs:
                               if (enable) {
                                   setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
                                   applyImmersive(true);
-                              } else {
+                              } else if (!isNativePlayerOpen) {
                                   setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
                                   applyImmersive(false);
                               }
@@ -237,9 +866,7 @@ jobs:
                                       if (is != null) {
                                           ByteArrayOutputStream out = new ByteArrayOutputStream();
                                           byte[] buf = new byte[8192];
-                                          int n;
-                                          int total = 0;
-                                          int maxBytes = 12 * 1024 * 1024;
+                                          int n, total = 0, maxBytes = 12 * 1024 * 1024;
                                           while ((n = is.read(buf)) != -1 && total < maxBytes) {
                                               out.write(buf, 0, n);
                                               total += n;
@@ -269,19 +896,93 @@ jobs:
                               }
 
                               final String jsonStr = JSONObject.quote(res.toString());
-                              runOnUiThread(new Runnable() {
-                                  @Override
-                                  public void run() {
-                                      if (bridge != null && bridge.getWebView() != null) {
-                                          bridge.getWebView().evaluateJavascript(
-                                              "window.__tvNzmNativeHttpDone && window.__tvNzmNativeHttpDone(" + reqId + ", JSON.parse(" + jsonStr + "));",
-                                              null
-                                          );
-                                      }
-                                  }
-                              });
+                              evalJs("window.__tvNzmNativeHttpDone && window.__tvNzmNativeHttpDone(" + reqId + ", JSON.parse(" + jsonStr + "));");
                           }
                       }).start();
+                  }
+
+                  @JavascriptInterface
+                  public void checkUrl(final int reqId, final String rawUrl, final String userAgent, final String referer) {
+                      try {
+                          checkPool.execute(new Runnable() {
+                              @Override
+                              public void run() {
+                                  JSONObject res = new JSONObject();
+                                  HttpURLConnection conn = null;
+                                  try {
+                                      String currentUrl = rawUrl;
+                                      int code = 0;
+                                      String contentType = "";
+                                      String head = "";
+
+                                      for (int i = 0; i < 2; i++) {
+                                          URL url = new URL(currentUrl);
+                                          conn = (HttpURLConnection) url.openConnection();
+                                          conn.setInstanceFollowRedirects(false);
+                                          conn.setConnectTimeout(1500);
+                                          conn.setReadTimeout(1500);
+                                          conn.setRequestMethod("GET");
+                                          conn.setRequestProperty("Accept", "*/*");
+                                          conn.setRequestProperty("Range", "bytes=0-1023");
+                                          conn.setRequestProperty("Connection", "close");
+                                          if (userAgent != null && !userAgent.isEmpty()) {
+                                              conn.setRequestProperty("User-Agent", userAgent);
+                                          }
+                                          if (referer != null && !referer.isEmpty()) {
+                                              conn.setRequestProperty("Referer", referer);
+                                          }
+
+                                          code = conn.getResponseCode();
+                                          if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                                              String loc = conn.getHeaderField("Location");
+                                              conn.disconnect();
+                                              conn = null;
+                                              if (loc == null || loc.isEmpty()) break;
+                                              currentUrl = new URL(url, loc).toString();
+                                              continue;
+                                          }
+
+                                          contentType = conn.getContentType() != null ? conn.getContentType() : "";
+                                          String ctLow = contentType.toLowerCase();
+                                          if (code >= 200 && code < 300 && !ctLow.contains("mp2t") && !ctLow.contains("video/") && !ctLow.contains("octet-stream")) {
+                                              InputStream is = conn.getInputStream();
+                                              if (is != null) {
+                                                  byte[] buf = new byte[1024];
+                                                  int total = 0;
+                                                  while (total < buf.length) {
+                                                      int n = is.read(buf, total, buf.length - total);
+                                                      if (n == -1) break;
+                                                      total += n;
+                                                  }
+                                                  is.close();
+                                                  head = new String(buf, 0, total, StandardCharsets.UTF_8)
+                                                      .replaceAll("[\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F\\uFFFD]", "");
+                                              }
+                                          }
+                                          conn.disconnect();
+                                          conn = null;
+                                          break;
+                                      }
+
+                                      res.put("ok", code >= 200 && code < 300);
+                                      res.put("status", code);
+                                      res.put("contentType", contentType);
+                                      res.put("head", head);
+                                  } catch (Exception e) {
+                                      try {
+                                          res.put("ok", false);
+                                          res.put("status", 0);
+                                          res.put("error", e.getClass().getSimpleName());
+                                      } catch (Exception ignored) {}
+                                  } finally {
+                                      if (conn != null) conn.disconnect();
+                                  }
+
+                                  final String jsonStr = JSONObject.quote(res.toString());
+                                  evalJs("window.__tvNzmCheckDone && window.__tvNzmCheckDone(" + reqId + ", JSON.parse(" + jsonStr + "));");
+                              }
+                          });
+                      } catch (Exception ignored) {}
                   }
               }
           }
