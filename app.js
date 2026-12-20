@@ -2,7 +2,8 @@ const PROXY_URL = "https://tv-proxy.nizamzidansec10.workers.dev/?url=";
 const KEY = {
   URL: "tvnzma_playlist_url", CH: "tvnzma_channels", FAV: "tvnzma_favorites",
   PROXY: "tvnzma_use_proxy", LAST: "tvnzma_last_channel", THEME: "tvnzma_theme",
-  STATUS: "tvnzma_status", LOGO: "tvnzma_logo_image", UA: "tvnzma_user_agent"
+  STATUS: "tvnzma_status", LOGO: "tvnzma_logo_image", UA: "tvnzma_user_agent",
+  MODE: "tvnzma_player_mode"
 };
 const DEFAULT_UAS = [
   "OTT Navigator/1.6.7.4",
@@ -24,11 +25,15 @@ const safeSetItem = (k, v) => { try { localStorage.setItem(k, v); return true; }
 const esc = (s) => String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
 const escapeHtml = esc;
 
+const hasNativePlayer = () => typeof window.NativeTV?.hasNativePlayer === "function" && window.NativeTV.hasNativePlayer();
+const savedPlayerMode = localStorage.getItem(KEY.MODE);
+
 const state = {
   channels: [], filteredChannels: [], favorites: readJSON(KEY.FAV, []), status: readJSON(KEY.STATUS, {}),
   currentChannel: null, selectedGroup: "ALL", searchQuery: "",
   useProxy: localStorage.getItem(KEY.PROXY) !== "false",
   customUa: (localStorage.getItem(KEY.UA) || "").trim(),
+  playerMode: (savedPlayerMode === "web" || savedPlayerMode === "native") ? savedPlayerMode : (hasNativePlayer() ? "native" : "web"),
   hls: null, shaka: null, mpegts: null, shakaReady: false,
   isBuffering: false, lastPlayTimestamp: 0, playToken: 0, hideTimer: null
 };
@@ -79,6 +84,31 @@ function applyTheme(obj) {
 }
 const getSavedTheme = () => readJSON(KEY.THEME, null) || DEFAULT_THEME;
 
+function syncPlayerModeUI() {
+  const isNative = state.playerMode === "native" && hasNativePlayer();
+  const topBtn = $("playerModeBtn");
+  if (topBtn) {
+    topBtn.textContent = isNative ? "EXO" : "WEB";
+    topBtn.classList.toggle("is-native", isNative);
+  }
+  const modalBtn = $("playerModeModalBtn");
+  if (modalBtn) {
+    modalBtn.textContent = hasNativePlayer()
+      ? (isNative ? "Pemutar: Native ExoPlayer (Anti Patah-patah)" : "Pemutar: WebView (Klik untuk ExoPlayer)")
+      : "Pemutar: WebView (Rebuild APK untuk ExoPlayer)";
+  }
+}
+
+function togglePlayerMode() {
+  if (!hasNativePlayer()) {
+    return showStatus("Build & pasang APK terbaru untuk mengaktifkan ExoPlayer");
+  }
+  state.playerMode = state.playerMode === "native" ? "web" : "native";
+  safeSetItem(KEY.MODE, state.playerMode);
+  syncPlayerModeUI();
+  showStatus(state.playerMode === "native" ? "Mode ExoPlayer Native aktif" : "Mode Pemutar WebView aktif");
+}
+
 /* ---------- Proxy & Native HTTP Bridge ---------- */
 function pakaiProxy(url, force = state.useProxy, ref = "", ua = "") {
   const u = (url || "").trim();
@@ -104,7 +134,7 @@ window.__tvNzmNativeHttpDone = (id, res) => {
 };
 
 function nativeFetch(url, ua = "", ref = "") {
-  if (!window.NativeTV || typeof window.NativeTV.fetchUrl !== "function") return null;
+  if (typeof window.NativeTV?.fetchUrl !== "function") return null;
   const id = nativeSeq++;
   return new Promise((resolve) => {
     const timer = setTimeout(() => {
@@ -125,10 +155,9 @@ function nativeFetch(url, ua = "", ref = "") {
 }
 
 async function fetchOnce(url, ua = "", ref = "") {
-  if (window.NativeTV?.fetchUrl) {
+  if (typeof window.NativeTV?.fetchUrl === "function") {
     const n = await nativeFetch(url, ua, ref);
-    if (n && n.status > 0) return { ...n, via: "native" };
-    if (n && n.status === 0) return { ...n, via: "native" };
+    if (n) return { ...n, via: "native" };
   }
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), 12000);
@@ -167,7 +196,6 @@ function normalizeUrlList(raw) {
   const pushUnique = (u) => { if (u && !urls.includes(u)) urls.push(u); };
   const hasProto = /^https?:\/\//i.test(s);
   const bases = hasProto ? [s] : [`https://${s}`, `http://${s}`];
-
   for (const b of bases) {
     try {
       const p = new URL(b);
@@ -176,9 +204,7 @@ function normalizeUrlList(raw) {
         const t = new URL(b); t.searchParams.set("output", "ts"); pushUnique(t.toString());
       }
       pushUnique(b);
-    } catch {
-      pushUnique(b);
-    }
+    } catch { pushUnique(b); }
   }
   return urls;
 }
@@ -214,7 +240,6 @@ function parseM3U(content) {
   if (/^<!doctype\s+html|^<html/i.test(text) || /akses ditolak|redirect atau akses via web|403 forbidden/i.test(text.slice(0, 800))) {
     throw new Error(`Ditolak / halaman web: ${htmlPreview(text) || "Akses ditolak"}`);
   }
-
   if (!text.includes("#EXTM3U") && !text.includes("#EXTINF:")) {
     throw new Error(`Bukan format M3U valid. Awal isi: ${htmlPreview(text).slice(0, 110)}`);
   }
@@ -251,7 +276,7 @@ function parseM3U(content) {
   return res;
 }
 
-/* ---------- Xtream Codes (get.php + player_api.php) ---------- */
+/* ---------- Xtream Codes ---------- */
 function extractXtreamCreds(rawUrl) {
   try {
     const p = new URL(/^https?:\/\//i.test(rawUrl) ? rawUrl : `http://${rawUrl}`);
@@ -290,12 +315,8 @@ async function loadXtreamSource(rawServer, rawUser, rawPass, statusCb) {
     try {
       const info = await fetchJsonSmart(`${base}/player_api.php?username=${uEnc}&password=${pEnc}`, ua);
       const ui = info?.user_info;
-      if (ui && (ui.auth === 0 || String(ui.auth) === "0")) {
-        throw new Error("Login ditolak (username/password salah).");
-      }
-      if (ui?.status && !/active/i.test(ui.status)) {
-        throw new Error(`Status akun: ${ui.status} (kedaluwarsa / nonaktif).`);
-      }
+      if (ui && (ui.auth === 0 || String(ui.auth) === "0")) throw new Error("Login ditolak (username/password salah).");
+      if (ui?.status && !/active/i.test(ui.status)) throw new Error(`Status akun: ${ui.status} (kedaluwarsa / nonaktif).`);
       if (Array.isArray(ui?.allowed_output_formats) && !ui.allowed_output_formats.includes("m3u8") && ui.allowed_output_formats.includes("ts")) {
         allowedExt = "ts";
       }
@@ -318,9 +339,7 @@ async function loadXtreamSource(rawServer, rawUser, rawPass, statusCb) {
           saveAndRenderChannels(parsed, mUrl);
           return parsed.length;
         } catch (e) { lastErr = e.message; }
-      } else {
-        lastErr = r.error || `HTTP ${r.status}`;
-      }
+      } else { lastErr = r.error || `HTTP ${r.status}`; }
     }
 
     try {
@@ -333,19 +352,15 @@ async function loadXtreamSource(rawServer, rawUser, rawPass, statusCb) {
         const channels = streams.map((s, i) => {
           const url = `${base}/live/${uEnc}/${pEnc}/${s.stream_id}.${allowedExt}`;
           return {
-            id: `${i}-${url}`,
-            name: s.name || `Channel ${i + 1}`,
+            id: `${i}-${url}`, name: s.name || `Channel ${i + 1}`,
             group: catMap[String(s.category_id)] || "Live TV",
-            logo: s.stream_icon || "",
-            url, ref: "", ua: state.customUa || "", licenseType: "", licenseKey: ""
+            logo: s.stream_icon || "", url, ref: "", ua: state.customUa || "", licenseType: "", licenseKey: ""
           };
         });
         saveAndRenderChannels(channels, `${base}/player_api.php?username=${uEnc}&password=${pEnc}`);
         return channels.length;
       }
-    } catch (e) {
-      lastErr = e.message;
-    }
+    } catch (e) { lastErr = e.message; }
   }
   throw new Error(lastErr);
 }
@@ -360,19 +375,16 @@ async function loadPlaylistSource(raw) {
     if (/^https?:\/\/(www\.)?(t\.me|telegram\.me)\//i.test(input)) {
       throw new Error("Link Telegram bukan playlist IPTV (.m3u / .m3u8 / Xtream).");
     }
-
     if (input.includes("#EXTINF") || input.startsWith("#EXTM3U")) {
       const parsed = parseM3U(input);
       saveAndRenderChannels(parsed, "");
       return showStatus(`Berhasil memuat ${parsed.length} saluran`);
     }
-
     const creds = extractXtreamCreds(input);
     if (creds && /\/player_api\.php/i.test(input)) {
       const count = await loadXtreamSource(creds.server, creds.username, creds.password, (m) => showStatus(m, false));
       return showStatus(`Berhasil memuat ${count} saluran dari Xtream`);
     }
-
     if (!/\/get\.php(\?|$)/i.test(input) && /\.(m3u8|mpd|ts)(\?|#|$)/i.test(input)) {
       const directUrl = /^https?:\/\//i.test(input) ? input : `https://${input}`;
       const ch = [{ id: `0-${directUrl}`, name: "Live Stream", group: "Langsung", logo: "", url: directUrl, ref: "", ua: "", licenseType: "", licenseKey: "" }];
@@ -386,16 +398,13 @@ async function loadPlaylistSource(raw) {
     let gotNetworkFailure = false;
 
     for (const url of urlCandidates) {
-      for (let i = 0; i < uaCandidates.length; i++) {
-        const ua = uaCandidates[i];
+      for (const ua of uaCandidates) {
         const r = await fetchOnce(url, ua);
-
         if (r.status === 0) {
           gotNetworkFailure = true;
           lastErr = r.error || "Koneksi gagal / SSL error";
           break;
         }
-
         if (r.body) {
           try {
             const parsed = parseM3U(r.body);
@@ -411,7 +420,6 @@ async function loadPlaylistSource(raw) {
           if (r.status !== 403 && r.status !== 401) break;
         }
       }
-
       if (gotNetworkFailure) {
         const pr = await fetchViaProxyOnce(url, uaCandidates[0]);
         if (pr.body) {
@@ -431,7 +439,6 @@ async function loadPlaylistSource(raw) {
       const count = await loadXtreamSource(creds.server, creds.username, creds.password, (m) => showStatus(m, false));
       return showStatus(`Berhasil memuat ${count} saluran dari Xtream`);
     }
-
     showStatus(`Gagal memuat: ${lastErr}`, true, 6500);
   } catch (e) {
     showStatus(`Gagal memuat: ${e.message}`, true, 6500);
@@ -453,8 +460,30 @@ function saveAndRenderChannels(channels, sourceUrl) {
   runChecks();
 }
 
-/* ---------- Cek Saluran Senyap di Latar Belakang ---------- */
-let checkRunId = 0, refreshTimer = null;
+/* ---------- Cek Saluran Cepat (32x Paralel + Host Skip) ---------- */
+const CHECK_CFG = {
+  CONCURRENCY: typeof window.NativeTV?.checkUrl === "function" ? 32 : 12,
+  TIMEOUT_MS: 1600,
+  HOST_FAIL_LIMIT: 3,
+  UI_REFRESH_MS: 2000,
+  SAVE_MS: 8000,
+  MAX_PROXY_SCAN: 150
+};
+
+let checkRunId = 0, refreshTimer = null, lastSavedAt = 0, lastOkShown = -1;
+const checkPending = {};
+let checkSeq = 1;
+let activeCheckCtrl = null;
+const checkProgress = { running: false, done: 0, total: 0 };
+
+window.__tvNzmCheckDone = (id, res) => {
+  const entry = checkPending[id];
+  if (!entry) return;
+  clearTimeout(entry.timer);
+  delete checkPending[id];
+  entry.resolve(res);
+};
+
 const isDashChannel = (ch) => Boolean(ch?.url && /\.mpd(\?|#|$)/i.test(ch.url));
 const isTsChannel = (ch) => Boolean(ch?.url && (
   /\.ts(\?|#|$)/i.test(ch.url) ||
@@ -462,60 +491,173 @@ const isTsChannel = (ch) => Boolean(ch?.url && (
   (/^https?:\/\/[^/]+:\d+\/(live\/)?[^/]+\/[^/]+\/\d+$/i.test(ch.url) && !/\.(m3u8|mpd)(\?|#|$)/i.test(ch.url))
 ));
 const isXtreamAuthStream = (url) => /\/live\/[^/]+\/[^/]+\/\d+/i.test(url || "") || /:\d+\/[^/]+\/[^/]+\/\d+$/i.test(url || "");
+const getHostKey = (url) => { try { return new URL(url).host.toLowerCase(); } catch { return ""; } };
 
-function scheduleRefresh() {
+function nativeCheck(url, ua = "", ref = "") {
+  if (typeof window.NativeTV?.checkUrl !== "function") return null;
+  const id = checkSeq++;
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      if (!checkPending[id]) return;
+      delete checkPending[id];
+      resolve({ ok: false, status: 0, error: "timeout" });
+    }, 6500);
+    checkPending[id] = { resolve, timer };
+    try { window.NativeTV.checkUrl(id, url, ua || "", ref || ""); }
+    catch { clearTimeout(timer); delete checkPending[id]; resolve({ ok: false, status: 0, error: "bridge" }); }
+  });
+}
+
+async function readHead(res, maxBytes = 1024) {
+  if (!res.body?.getReader) return (await res.text()).slice(0, maxBytes);
+  const reader = res.body.getReader(), decoder = new TextDecoder("utf-8");
+  let text = "", total = 0;
+  try {
+    while (total < maxBytes) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      text += decoder.decode(value, { stream: true });
+    }
+  } finally { reader.cancel().catch(() => {}); }
+  return text;
+}
+
+function updateCheckBadge() {
+  const okCount = state.channels.filter((c) => state.status[c.url] === "ok").length;
+  const opt = $("groupFilter")?.querySelector('option[value="ONLINE"]');
+  if (opt) {
+    opt.textContent = checkProgress.running
+      ? `✔ Bisa diputar (${okCount}) · ${checkProgress.done}/${checkProgress.total}`
+      : `✔ Bisa diputar (${okCount})`;
+  }
+}
+
+function scheduleRefresh(forceSave = false) {
+  if (forceSave) {
+    clearTimeout(refreshTimer); refreshTimer = null;
+    safeSetItem(KEY.STATUS, JSON.stringify(state.status));
+    lastSavedAt = Date.now();
+    populateGroups(); updateCheckBadge();
+    if (state.selectedGroup === "ONLINE") renderChannelList();
+    return;
+  }
   if (refreshTimer) return;
   refreshTimer = setTimeout(() => {
     refreshTimer = null;
-    safeSetItem(KEY.STATUS, JSON.stringify(state.status));
-    populateGroups();
-    if (state.selectedGroup === "ONLINE") renderChannelList();
-  }, 1000);
+    const now = Date.now();
+    if (now - lastSavedAt >= CHECK_CFG.SAVE_MS) {
+      safeSetItem(KEY.STATUS, JSON.stringify(state.status));
+      lastSavedAt = now;
+    }
+    const okCount = state.channels.filter((c) => state.status[c.url] === "ok").length;
+    if (okCount !== lastOkShown) {
+      lastOkShown = okCount;
+      populateGroups();
+      if (state.selectedGroup === "ONLINE") renderChannelList();
+    }
+    updateCheckBadge();
+  }, CHECK_CFG.UI_REFRESH_MS);
 }
 
-async function checkChannel(ch) {
-  if (!ch?.url || !/^https?:\/\//i.test(ch.url)) return "fail";
-  if (isXtreamAuthStream(ch.url)) return "skip";
+function evalCheckResponse(ch, dash, status, contentType, head) {
+  if (status < 200 || status >= 300) return "fail";
+  const type = (contentType || "").toLowerCase();
+  if (type.includes("text/html") || type.includes("application/json")) return "fail";
+  if (dash || type.includes("dash+xml")) return head.includes("<MPD") ? "ok" : "fail";
+  if (isTsChannel(ch) || type.includes("mp2t") || type.includes("video/") || type.includes("octet-stream")) return "ok";
+  if (ch.url.toLowerCase().includes(".m3u") || type.includes("mpegurl")) {
+    return (head.includes("#EXTM3U") || head.includes("#EXT-X-")) ? "ok" : "fail";
+  }
+  return "ok";
+}
+
+async function checkChannel(ch, allowProxy = false) {
+  if (!ch?.url || !/^https?:\/\//i.test(ch.url)) return { res: "fail", netFail: false };
+  if (isXtreamAuthStream(ch.url)) return { res: "skip", netFail: false };
   const dash = isDashChannel(ch);
-  if (dash && ch.licenseType?.includes("widevine") && !ch.licenseKey) return "fail";
-  const ctrl = new AbortController(), t = setTimeout(() => ctrl.abort(), 3500);
+  if (dash && ch.licenseType?.includes("widevine") && !ch.licenseKey) return { res: "fail", netFail: false };
+
+  if (typeof window.NativeTV?.checkUrl === "function") {
+    const r = await nativeCheck(ch.url, ch.ua || state.customUa || DEFAULT_UAS[0], ch.ref || "");
+    if (!r || r.status === 0) return { res: "fail", netFail: true };
+    return { res: evalCheckResponse(ch, dash, r.status, r.contentType, r.head || ""), netFail: false };
+  }
+
+  const ctrl = new AbortController();
+  activeCheckCtrl = ctrl;
+  const t = setTimeout(() => ctrl.abort(), CHECK_CFG.TIMEOUT_MS);
   try {
     let res;
     if (!ch.ref && !ch.ua) {
       try { res = await fetch(ch.url, { signal: ctrl.signal }); }
-      catch { res = await fetch(pakaiProxy(ch.url, true), { signal: ctrl.signal }); }
-    } else res = await fetch(pakaiProxy(ch.url, true, ch.ref, ch.ua), { signal: ctrl.signal });
-    if (!res?.ok) return "fail";
-    const type = (res.headers.get("content-type") || "").toLowerCase();
-    if (type.includes("text/html") || type.includes("application/json")) return "fail";
-    if (dash || type.includes("dash+xml")) return (await res.text()).includes("<MPD") ? "ok" : "fail";
-    if (isTsChannel(ch) || type.includes("mp2t") || type.includes("octet-stream")) { ctrl.abort(); return "ok"; }
-    if (ch.url.toLowerCase().includes(".m3u") || type.includes("mpegurl")) {
-      return (await res.text()).includes("#EXTM3U") ? "ok" : "fail";
+      catch {
+        if (!allowProxy) return { res: "fail", netFail: true };
+        res = await fetch(pakaiProxy(ch.url, true), { signal: ctrl.signal });
+      }
+    } else {
+      if (!allowProxy) return { res: "fail", netFail: false };
+      res = await fetch(pakaiProxy(ch.url, true, ch.ref, ch.ua), { signal: ctrl.signal });
     }
-    ctrl.abort();
-    return "ok";
-  } catch { return "fail"; } finally { clearTimeout(t); }
+    if (!res?.ok) return { res: "fail", netFail: false };
+    const type = (res.headers.get("content-type") || "").toLowerCase();
+    if (isTsChannel(ch) || type.includes("mp2t") || type.includes("video/") || type.includes("octet-stream")) {
+      ctrl.abort(); return { res: "ok", netFail: false };
+    }
+    return { res: evalCheckResponse(ch, dash, res.status, type, await readHead(res, 1024)), netFail: false };
+  } catch { return { res: "fail", netFail: true }; }
+  finally {
+    clearTimeout(t);
+    if (activeCheckCtrl === ctrl) activeCheckCtrl = null;
+  }
 }
 
 async function runChecks(force = false) {
-  const id = ++checkRunId, q = state.channels.filter((c) => (force || !state.status[c.url]) && !isXtreamAuthStream(c.url));
-  if (q.length > 1000) return;
-  for (const ch of q) {
-    if (id !== checkRunId) return;
-    while (id === checkRunId && (state.isBuffering || Date.now() - state.lastPlayTimestamp < 2500)) {
-      await new Promise((r) => setTimeout(r, 500));
+  const id = ++checkRunId, seen = new Set(), queue = [];
+  const addItem = (ch) => {
+    if (!ch?.url || seen.has(ch.url) || isXtreamAuthStream(ch.url)) return;
+    if (!force && state.status[ch.url]) return;
+    seen.add(ch.url); queue.push(ch);
+  };
+  state.filteredChannels.forEach(addItem);
+  state.channels.forEach(addItem);
+  if (!queue.length) { checkProgress.running = false; updateCheckBadge(); return; }
+
+  const hostStats = {};
+  const allowProxy = queue.length <= CHECK_CFG.MAX_PROXY_SCAN && state.useProxy;
+  let cursor = 0;
+  checkProgress.running = true; checkProgress.done = 0; checkProgress.total = queue.length;
+  lastOkShown = -1; updateCheckBadge();
+
+  const worker = async () => {
+    while (id === checkRunId) {
+      if (Date.now() - state.lastPlayTimestamp < 1200) {
+        await new Promise((r) => setTimeout(r, 200));
+      }
+      if (id !== checkRunId) return;
+      const idx = cursor++;
+      if (idx >= queue.length) return;
+      const ch = queue[idx];
+      if (!force && state.status[ch.url]) { checkProgress.done++; continue; }
+
+      const host = getHostKey(ch.url);
+      const hs = host ? (hostStats[host] ||= { ok: 0, netFail: 0 }) : null;
+      if (hs && hs.ok === 0 && hs.netFail >= CHECK_CFG.HOST_FAIL_LIMIT) {
+        state.status[ch.url] = "fail"; checkProgress.done++; scheduleRefresh(); continue;
+      }
+
+      const { res, netFail } = await checkChannel(ch, allowProxy);
+      if (id !== checkRunId) return;
+      if (res !== "skip") {
+        state.status[ch.url] = res;
+        if (hs) { if (res === "ok") hs.ok++; else if (netFail) hs.netFail++; }
+      }
+      checkProgress.done++; scheduleRefresh();
     }
-    if (id !== checkRunId) return;
-    if (!force && state.status[ch.url]) continue;
-    const res = await checkChannel(ch);
-    if (res !== "skip") {
-      state.status[ch.url] = res;
-      scheduleRefresh();
-    }
-    await new Promise((r) => setTimeout(r, 250));
-  }
-  if (id === checkRunId) scheduleRefresh();
+  };
+  const workers = Array.from({ length: Math.min(CHECK_CFG.CONCURRENCY, queue.length) }, () => worker());
+  await Promise.all(workers);
+  if (id === checkRunId) { checkProgress.running = false; scheduleRefresh(true); }
 }
 
 /* ---------- Kategori & Daftar Channel ---------- */
@@ -535,14 +677,13 @@ function populateGroups() {
     const opt = document.createElement("option");
     opt.value = g;
     opt.textContent = g === "ALL" ? `Semua Grup (${state.channels.length})`
-      : g === "ONLINE" ? `✔ Bisa diputar (${okCount})`
+      : g === "ONLINE" ? (checkProgress.running ? `✔ Bisa diputar (${okCount}) · ${checkProgress.done}/${checkProgress.total}` : `✔ Bisa diputar (${okCount})`)
       : g === "FAVORITES" ? `★ Favorit (${state.favorites.length})`
       : `${g} (${counts[g] || 0})`;
     sel.appendChild(opt);
   });
   if (!groups.has(state.selectedGroup)) state.selectedGroup = "ALL";
   sel.value = state.selectedGroup;
-  renderCategoryModal();
 }
 
 function renderCategoryModal() {
@@ -598,12 +739,12 @@ function renderChannelList() {
     const empty = document.createElement("div");
     empty.className = "empty-state";
     empty.textContent = state.selectedGroup === "ONLINE"
-      ? "Belum ada saluran di daftar Bisa diputar. Putar saluran dari Semua Grup atau tunggu sebentar."
+      ? (checkProgress.running ? `Memindai saluran aktif (${checkProgress.done}/${checkProgress.total})...` : "Belum ada saluran di daftar Bisa diputar.")
       : "Tidak ada saluran yang cocok.";
     return listEl.appendChild(empty);
   }
   const frag = document.createDocumentFragment();
-  state.filteredChannels.slice(0, 1500).forEach((ch) => {
+  state.filteredChannels.slice(0, 350).forEach((ch) => {
     const item = document.createElement("div");
     item.className = "channel-item" + (state.currentChannel?.url === ch.url ? " active" : "");
     item.tabIndex = 0;
@@ -619,7 +760,7 @@ function renderChannelList() {
   listEl.scrollTop = scroll;
 }
 
-/* ---------- DRM & Pemutar (DASH / MPEG-TS / HLS) ---------- */
+/* ---------- DRM & Pemutar Hybrid (ExoPlayer Native / WebView) ---------- */
 function b64UrlToHex(b64) {
   const raw = atob((b64 + "=".repeat((4 - b64.length % 4) % 4)).replace(/-/g, "+").replace(/_/g, "/"));
   return Array.from(raw, (c) => c.charCodeAt(0).toString(16).padStart(2, "0")).join("");
@@ -641,105 +782,268 @@ function buildShakaDrm(ch) {
   return k.startsWith("http") ? { servers: { [t.includes("clearkey") ? "org.w3.clearkey" : "com.widevine.alpha"]: k } } : null;
 }
 
-async function stopActivePlayers() {
+const hostRouteCache = {};
+function setActiveChannelUI(url) {
+  document.querySelectorAll("#channelList .channel-item.active, #stripList .card.active")
+    .forEach((el) => el.classList.remove("active"));
+  const idx = state.filteredChannels.findIndex((c) => c.url === url);
+  if (idx === -1) return;
+  const listEl = $("channelList");
+  if (listEl?.children[idx]?.classList.contains("channel-item")) listEl.children[idx].classList.add("active");
+  const stripEl = $("stripList");
+  if (stripEl?.children[idx]?.classList.contains("card")) {
+    stripEl.children[idx].classList.add("active");
+    stripEl.children[idx].scrollIntoView({ inline: "center", block: "nearest" });
+  }
+}
+
+function stopActivePlayers() {
   if (state.hls) { try { state.hls.destroy(); } catch {} state.hls = null; }
   if (state.mpegts) {
     try { state.mpegts.pause(); state.mpegts.unload(); state.mpegts.detachMediaElement(); state.mpegts.destroy(); } catch {}
     state.mpegts = null;
   }
-  if (state.shaka) { try { await state.shaka.destroy(); } catch {} state.shaka = null; }
-}
-function markChannelStatus(url, res) {
-  if (!url) return;
-  state.status[url] = res;
-  safeSetItem(KEY.STATUS, JSON.stringify(state.status));
-  populateGroups(); renderChannelList();
+  if (state.shaka) {
+    const oldShaka = state.shaka; state.shaka = null;
+    return Promise.race([oldShaka.destroy().catch(() => {}), new Promise((r) => setTimeout(r, 450))]);
+  }
+  return null;
 }
 
-async function playChannel(ch, retryAlt = false) {
+function markChannelStatus(url, res) {
+  if (!url || state.status[url] === res) return;
+  state.status[url] = res;
+  setTimeout(() => {
+    safeSetItem(KEY.STATUS, JSON.stringify(state.status));
+    populateGroups();
+    if (state.selectedGroup === "ONLINE") renderChannelList();
+  }, 150);
+}
+
+// Callback dari ExoPlayer Native (MainActivity.java)
+window.__tvNzmNativeStatus = (url, res, reason) => {
+  markChannelStatus(url, res);
+  if (res === "fail" && reason) showStatus(`Gagal EXO (${reason})`, true, 5000);
+};
+window.__tvNzmNativeStep = (offset) => {
+  const len = state.filteredChannels.length;
+  if (!len) return;
+  const idx = state.filteredChannels.findIndex((c) => state.currentChannel?.url === c.url);
+  const next = state.filteredChannels[idx === -1 ? 0 : (idx + offset + len) % len];
+  if (next) playChannel(next, false, false);
+};
+window.__tvNzmNativeClosed = (lastUrl, switchToWeb) => {
+  if (switchToWeb) {
+    const ch = state.channels.find((c) => c.url === lastUrl) || state.currentChannel;
+    if (ch) playChannel(ch, false, true);
+  }
+};
+
+async function playChannel(ch, retryAlt = false, forceWeb = false) {
   const video = $("videoPlayer");
   if (!video || !ch?.url) return;
   const token = ++state.playToken;
-  state.currentChannel = ch; state.isBuffering = true; state.lastPlayTimestamp = Date.now();
-  safeSetItem(KEY.LAST, JSON.stringify(ch));
-  renderChannelList();
 
-  const useProxyNow = (ch.ref || ch.ua) ? (retryAlt ? !state.useProxy : state.useProxy) : retryAlt;
+  activeCheckCtrl?.abort();
+  if (state._onPlaying) {
+    video.removeEventListener("playing", state._onPlaying);
+    state._onPlaying = null;
+  }
+
+  state.currentChannel = ch;
+  state.lastPlayTimestamp = Date.now();
+  safeSetItem(KEY.LAST, JSON.stringify(ch));
+  if ($("nowTitle")) $("nowTitle").textContent = ch.name;
+  setActiveChannelUI(ch.url);
+
+  // Jalur Native ExoPlayer (Media3) — bebas proxy, hardware decode, buffer 50 dtk
+  if (!forceWeb && !retryAlt && state.playerMode === "native" && hasNativePlayer()) {
+    state.isBuffering = false;
+    try { video.pause(); } catch {}
+    const sp = stopActivePlayers();
+    if (sp) await sp;
+    if (token !== state.playToken) return;
+    window.NativeTV.openPlayer(JSON.stringify({
+      url: ch.url,
+      name: ch.name || "Live TV",
+      ua: ch.ua || state.customUa || "",
+      ref: ch.ref || "",
+      licenseType: ch.licenseType || "",
+      licenseKey: ch.licenseKey || ""
+    }));
+    return;
+  }
+
+  // Jalur WebView (hls.js / mpegts.js / shaka-player)
+  state.isBuffering = true;
+  const host = getHostKey(ch.url);
+  const activeUa = ch.ua || state.customUa || "";
+  const needsHeader = Boolean(ch.ref || activeUa);
+  const cachedRoute = host ? hostRouteCache[host] : null;
+  let useProxyNow;
+  if (!retryAlt) {
+    useProxyNow = cachedRoute ? (cachedRoute === "proxy") : (needsHeader ? state.useProxy : false);
+  } else {
+    useProxyNow = cachedRoute ? (cachedRoute !== "proxy") : (needsHeader ? !state.useProxy : true);
+  }
+  const routeLabel = useProxyNow ? "proxy" : "direct";
+
   showStatus(`Memutar: ${ch.name}`, false);
-  await stopActivePlayers();
+  const stopPromise = stopActivePlayers();
+  if (stopPromise) await stopPromise;
   if (token !== state.playToken) return;
 
+  const bufGuard = setTimeout(() => {
+    if (token === state.playToken && state.isBuffering) state.isBuffering = false;
+  }, 5000);
+
   if (isDashChannel(ch)) {
-    if (!window.shaka) { state.isBuffering = false; return showStatus("Library .mpd belum termuat"); }
+    if (!window.shaka) { clearTimeout(bufGuard); state.isBuffering = false; return showStatus("Library .mpd belum termuat"); }
     if (!state.shakaReady) { shaka.polyfill.installAll(); state.shakaReady = true; }
-    if (!shaka.Player.isBrowserSupported()) { state.isBuffering = false; return showStatus("Browser tidak mendukung .mpd"); }
+    if (!shaka.Player.isBrowserSupported()) { clearTimeout(bufGuard); state.isBuffering = false; return showStatus("Browser tidak mendukung .mpd"); }
     const p = new shaka.Player(); state.shaka = p;
     const drm = buildShakaDrm(ch);
-    p.configure({ ...(drm ? { drm } : {}), abr: { defaultBandwidthEstimate: 450000 }, streaming: { bufferingGoal: 6, rebufferingGoal: 0.5, retryParameters: { maxAttempts: 1, baseDelay: 400, backoffFactor: 1.5, timeout: 6000 } } });
+    p.configure({
+      ...(drm ? { drm } : {}),
+      abr: { defaultBandwidthEstimate: 500000 },
+      streaming: {
+        bufferingGoal: 12,
+        rebufferingGoal: 1.5,
+        retryParameters: { maxAttempts: 2, baseDelay: 400, backoffFactor: 1.5, timeout: 8000 }
+      }
+    });
     p.getNetworkingEngine().registerRequestFilter((type, req) => {
       if (type !== shaka.net.NetworkingEngine.RequestType.LICENSE) {
-        req.uris[0] = pakaiProxy(unwrapProxy(req.uris[0]).url, useProxyNow, ch.ref, ch.ua || state.customUa);
+        req.uris[0] = pakaiProxy(unwrapProxy(req.uris[0]).url, useProxyNow, ch.ref, activeUa);
       }
     });
     try {
       await p.attach(video); await p.load(ch.url);
       if (token !== state.playToken) return;
-      video.play().catch(() => {}); state.isBuffering = false;
+      clearTimeout(bufGuard); video.play().catch(() => {}); state.isBuffering = false;
+      if (host) hostRouteCache[host] = routeLabel;
       markChannelStatus(ch.url, "ok"); showStatus(`Tayang: ${ch.name}`);
-    } catch {
+    } catch (err) {
+      clearTimeout(bufGuard);
       if (token !== state.playToken) return;
-      if (!retryAlt) { showStatus("Mencoba jalur alternatif...", false); await playChannel(ch, true); }
-      else { state.isBuffering = false; markChannelStatus(ch.url, "fail"); showStatus(`Siaran .mpd offline / DRM: ${ch.name}`); await stopActivePlayers(); }
+      if (!retryAlt) { showStatus("Mencoba jalur alternatif...", false); await playChannel(ch, true, forceWeb); }
+      else {
+        const reason = err?.code ? `Shaka ${err.code}` : "DRM/offline";
+        state.isBuffering = false; markChannelStatus(ch.url, "fail");
+        showStatus(`Gagal .mpd (${reason}): ${ch.name}`, true, 5500);
+        const sp2 = stopActivePlayers(); if (sp2) await sp2;
+      }
     }
     return;
   }
 
-  const streamUrl = pakaiProxy(ch.url, useProxyNow, ch.ref, ch.ua || state.customUa);
+  const streamUrl = pakaiProxy(ch.url, useProxyNow, ch.ref, activeUa);
 
   if (isTsChannel(ch) && window.mpegts?.isSupported()) {
     try {
       const player = mpegts.createPlayer(
         { type: "mpegts", isLive: true, url: streamUrl, cors: true },
-        { enableWorker: false, enableStashBuffer: false, lazyLoad: false }
+        { enableWorker: false, enableStashBuffer: true, stashInitialSize: 512, lazyLoad: false }
       );
       state.mpegts = player;
       player.attachMediaElement(video);
       player.load();
       video.play().catch(() => {});
-      const onPlayOk = () => {
+
+      const tsTimer = setTimeout(() => {
+        if (token !== state.playToken || !state.isBuffering) return;
+        if (!retryAlt) { showStatus("Mencoba jalur alternatif...", false); playChannel(ch, true, forceWeb); }
+        else {
+          clearTimeout(bufGuard); state.isBuffering = false;
+          markChannelStatus(ch.url, "fail");
+          showStatus(`Timeout .ts: ${ch.name}`, true, 5500);
+          stopActivePlayers();
+        }
+      }, 8000);
+
+      const onTsOk = () => {
+        clearTimeout(tsTimer); clearTimeout(bufGuard); state._onPlaying = null;
         if (token !== state.playToken) return;
         state.isBuffering = false;
-        markChannelStatus(ch.url, "ok");
-        showStatus(`Tayang: ${ch.name}`);
+        if (host) hostRouteCache[host] = routeLabel;
+        markChannelStatus(ch.url, "ok"); showStatus(`Tayang: ${ch.name}`);
       };
-      video.addEventListener("playing", onPlayOk, { once: true });
-      player.on(mpegts.Events.ERROR, () => {
+      state._onPlaying = onTsOk;
+      video.addEventListener("playing", onTsOk, { once: true });
+
+      player.on(mpegts.Events.ERROR, (errType, errDetail, errInfo) => {
+        clearTimeout(tsTimer); clearTimeout(bufGuard);
         if (token !== state.playToken) return;
-        video.removeEventListener("playing", onPlayOk);
-        if (!retryAlt) { showStatus("Mencoba jalur alternatif...", false); playChannel(ch, true); }
-        else { state.isBuffering = false; markChannelStatus(ch.url, "fail"); showStatus(`Siaran .ts offline / diblokir: ${ch.name}`); stopActivePlayers(); }
+        if (!retryAlt) { showStatus("Mencoba jalur alternatif...", false); playChannel(ch, true, forceWeb); }
+        else {
+          const code = errInfo?.code ? `HTTP ${errInfo.code}` : "";
+          const reason = [code, errDetail || errType || "error"].filter(Boolean).join(" · ");
+          state.isBuffering = false; markChannelStatus(ch.url, "fail");
+          showStatus(`Gagal .ts (${reason}): ${ch.name}`, true, 5500);
+          stopActivePlayers();
+        }
       });
       return;
     } catch {}
   }
 
   if (window.Hls?.isSupported()) {
-    const hls = new Hls({ enableWorker: true, lowLatencyMode: true, startLevel: 0, maxBufferLength: 6, maxMaxBufferLength: 14, maxBufferSize: 10e6, manifestLoadingTimeOut: 6000, manifestLoadingMaxRetry: 0, levelLoadingTimeOut: 6000, levelLoadingMaxRetry: 1, fragLoadingTimeOut: 8000, fragLoadingMaxRetry: 1 });
+    const hls = new Hls({
+      enableWorker: true,
+      lowLatencyMode: false,
+      startLevel: -1,
+      capLevelToPlayerSize: true,
+      startFragPrefetch: true,
+      abrEwmaDefaultEstimate: 500000,
+      maxBufferLength: 25,
+      maxMaxBufferLength: 60,
+      maxBufferSize: 45e6,
+      backBufferLength: 10,
+      manifestLoadingTimeOut: 7000,
+      manifestLoadingMaxRetry: 1,
+      levelLoadingTimeOut: 7000,
+      levelLoadingMaxRetry: 1,
+      fragLoadingTimeOut: 12000,
+      fragLoadingMaxRetry: 3
+    });
     state.hls = hls; hls.loadSource(streamUrl); hls.attachMedia(video);
+
+    const onPlayStart = () => {
+      clearTimeout(bufGuard); state._onPlaying = null;
+      if (token !== state.playToken) return;
+      state.isBuffering = false; showStatus(`Tayang: ${ch.name}`);
+    };
+    state._onPlaying = onPlayStart;
+    video.addEventListener("playing", onPlayStart, { once: true });
+
     hls.on(Hls.Events.MANIFEST_PARSED, () => {
       if (token !== state.playToken) return;
-      video.play().catch(() => {}); state.isBuffering = false;
-      markChannelStatus(ch.url, "ok"); showStatus(`Tayang: ${ch.name}`);
+      if (host) hostRouteCache[host] = routeLabel;
+      markChannelStatus(ch.url, "ok");
+      video.play().catch(() => {});
+      showStatus(`Menampilkan: ${ch.name}`, false);
     });
     hls.on(Hls.Events.ERROR, (_, d) => {
       if (token !== state.playToken || !d.fatal) return;
-      if (!retryAlt) { showStatus("Mencoba jalur alternatif...", false); playChannel(ch, true); }
-      else { state.isBuffering = false; markChannelStatus(ch.url, "fail"); showStatus(`Siaran offline / diblokir: ${ch.name}`); hls.destroy(); }
+      clearTimeout(bufGuard);
+      if (!retryAlt) { showStatus("Mencoba jalur alternatif...", false); playChannel(ch, true, forceWeb); }
+      else {
+        const code = d.response?.code ? `HTTP ${d.response.code}` : "";
+        const reason = [code, d.details || d.type || "error"].filter(Boolean).join(" · ");
+        state.isBuffering = false; markChannelStatus(ch.url, "fail");
+        showStatus(`Gagal (${reason}): ${ch.name}`, true, 5500);
+        hls.destroy(); state.hls = null;
+      }
     });
   } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
-    video.src = streamUrl; video.play().catch(() => {}); state.isBuffering = false;
+    clearTimeout(bufGuard); video.src = streamUrl; video.play().catch(() => {});
+    state.isBuffering = false;
+    if (host) hostRouteCache[host] = routeLabel;
     markChannelStatus(ch.url, "ok"); showStatus(`Tayang: ${ch.name}`);
-  } else { state.isBuffering = false; showStatus("Browser tidak mendukung format siaran ini"); }
+  } else {
+    clearTimeout(bufGuard); state.isBuffering = false;
+    showStatus("Browser tidak mendukung format siaran ini");
+  }
 }
 
 /* ---------- Fullscreen Edge-to-Edge & Navigasi ---------- */
@@ -771,6 +1075,10 @@ function switchChannelByOffset(offset) {
 function initApp() {
   applyTheme(getSavedTheme());
   applyAppLogo(localStorage.getItem(KEY.LOGO) || "");
+  syncPlayerModeUI();
+
+  $("playerModeBtn")?.addEventListener("click", togglePlayerMode);
+  $("playerModeModalBtn")?.addEventListener("click", togglePlayerMode);
 
   const inp = $("playlistInput");
   $("loadBtn")?.addEventListener("click", () => loadPlaylistSource(inp?.value));
@@ -808,7 +1116,7 @@ function initApp() {
     m?.addEventListener("click", (e) => { if (e.target === m) m.classList.add("hidden"); });
   };
   bindModal("categorySheetBtn", "categoryModal", ["closeCategoryBtn"], renderCategoryModal);
-  bindModal("layoutModalBtn", "layoutModal", ["closeLayoutBtn", "saveLayoutBtn"]);
+  bindModal("layoutModalBtn", "layoutModal", ["closeLayoutBtn", "saveLayoutBtn"], syncPlayerModeUI);
   bindModal("xtreamOpenBtn", "xtreamModal", ["closeXtreamBtn"]);
 
   $("xtreamLoadBtn")?.addEventListener("click", async () => {
@@ -816,9 +1124,7 @@ function initApp() {
     if (btn) btn.disabled = true;
     try {
       const count = await loadXtreamSource(
-        $("xtreamServer")?.value,
-        $("xtreamUser")?.value,
-        $("xtreamPass")?.value,
+        $("xtreamServer")?.value, $("xtreamUser")?.value, $("xtreamPass")?.value,
         (m) => { if (st) st.textContent = m; }
       );
       if (st) st.textContent = `Berhasil memuat ${count} saluran.`;
@@ -827,9 +1133,7 @@ function initApp() {
     } catch (e) {
       if (st) st.textContent = `Gagal: ${e.message}`;
       showStatus(`Gagal Xtream: ${e.message}`, true, 6500);
-    } finally {
-      if (btn) btn.disabled = false;
-    }
+    } finally { if (btn) btn.disabled = false; }
   });
 
   if ($("uaInput")) {
@@ -841,7 +1145,7 @@ function initApp() {
     });
   }
 
-  $("groupFilter")?.addEventListener("change", (e) => { state.selectedGroup = e.target.value; renderChannelList(); renderCategoryModal(); });
+  $("groupFilter")?.addEventListener("change", (e) => { state.selectedGroup = e.target.value; renderChannelList(); });
   $("searchInput")?.addEventListener("input", (e) => { state.searchQuery = e.target.value; renderChannelList(); });
   $("fullscreenBtn")?.addEventListener("click", toggleFullscreenLandscape);
 
@@ -850,7 +1154,7 @@ function initApp() {
   $("proxyToggleBtn")?.addEventListener("click", () => {
     state.useProxy = !state.useProxy; safeSetItem(KEY.PROXY, String(state.useProxy)); syncProxyBtn();
     showStatus(state.useProxy ? "Proxy CORS aktif" : "Proxy CORS nonaktif");
-    if (state.currentChannel) playChannel(state.currentChannel);
+    if (state.currentChannel && state.playerMode === "web") playChannel(state.currentChannel);
   });
 
   const onTheme = () => applyTheme({
@@ -875,9 +1179,36 @@ function initApp() {
   }, { passive: true }));
 
   document.addEventListener("keydown", (e) => {
-    if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) return;
-    if (e.key === "ChannelUp" || e.key === "PageUp") switchChannelByOffset(-1);
-    if (e.key === "ChannelDown" || e.key === "PageDown") switchChannelByOffset(1);
+    const active = document.activeElement;
+    const isTyping = ["INPUT", "TEXTAREA", "SELECT"].includes(active?.tagName);
+
+    if (e.key === "Escape" || e.key === "GoBack" || (e.key === "Backspace" && !isTyping)) {
+      const openModal = document.querySelector(".modal-backdrop:not(.hidden)");
+      if (openModal) { openModal.classList.add("hidden"); e.preventDefault(); return; }
+      if ($("playerContainer")?.classList.contains("is-fs")) { setFullscreenState(false); e.preventDefault(); return; }
+    }
+    if (isTyping) return;
+
+    if (e.key === "ChannelUp" || e.key === "PageUp") { switchChannelByOffset(-1); e.preventDefault(); return; }
+    if (e.key === "ChannelDown" || e.key === "PageDown") { switchChannelByOffset(1); e.preventDefault(); return; }
+
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      const items = Array.from(document.querySelectorAll("#channelList .channel-item"));
+      if (!items.length) return;
+      const idx = items.indexOf(active);
+      if (idx !== -1) {
+        const nextIdx = e.key === "ArrowDown" ? Math.min(items.length - 1, idx + 1) : Math.max(0, idx - 1);
+        items[nextIdx].focus();
+        items[nextIdx].scrollIntoView({ block: "nearest" });
+        e.preventDefault();
+      } else if (e.key === "ArrowDown") {
+        items[0].focus(); e.preventDefault();
+      }
+    } else if (e.key === "ArrowLeft" && active?.classList.contains("channel-item")) {
+      $("fullscreenBtn")?.focus(); e.preventDefault();
+    } else if (e.key === "ArrowRight" && active?.closest(".ctrls")) {
+      document.querySelector("#channelList .channel-item")?.focus(); e.preventDefault();
+    }
   });
 
   const savedUrl = localStorage.getItem(KEY.URL);
@@ -885,6 +1216,6 @@ function initApp() {
   const savedCh = readJSON(KEY.CH, []);
   if (savedCh.length) { state.channels = savedCh; populateGroups(); renderChannelList(); runChecks(); }
   const last = readJSON(KEY.LAST, null);
-  if (last?.url) playChannel(last);
+  if (last?.url && state.playerMode === "web") playChannel(last);
 }
 document.addEventListener("DOMContentLoaded", initApp);
