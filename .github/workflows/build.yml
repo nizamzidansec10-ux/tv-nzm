@@ -29,13 +29,19 @@ jobs:
         run: |
           mkdir -p www
           cp *.html *.css *.js www/ 2>/dev/null || true
-          echo 'document.addEventListener("tvnzm-fs-change",()=>window.NativeTV?.setFullscreen?.(document.getElementById("playerContainer")?.classList.contains("is-fs")));' >> www/extra.js
+          printf '\ndocument.addEventListener("tvnzm-fs-change",()=>window.NativeTV?.setFullscreen?.(document.getElementById("playerContainer")?.classList.contains("is-fs")));\n' >> www/extra.js
 
       - name: Inisialisasi Capacitor & Android
         run: |
           npm init -y
           npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
           npx cap init "TV NZM" "com.nizam.tvnzm" --web-dir=www
+          node -e '
+            const fs = require("fs");
+            const cfg = JSON.parse(fs.readFileSync("capacitor.config.json", "utf8"));
+            cfg.android = { ...(cfg.android || {}), allowMixedContent: true };
+            fs.writeFileSync("capacitor.config.json", JSON.stringify(cfg, null, 2));
+          '
           npx cap add android
 
       - name: Pasang Logo Aplikasi (icon.png atau Bawaan Hitam-Emas)
@@ -78,7 +84,7 @@ jobs:
               f.write('<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#09090b</color>\n</resources>\n')
           PY
 
-      - name: Izinkan HTTP & Pasang Native Fullscreen Landscape
+      - name: Izinkan HTTP & Pasang Native Fullscreen + Native HTTP Bridge
         run: |
           MANIFEST="android/app/src/main/AndroidManifest.xml"
           sed -i 's/<application/<application android:usesCleartextTraffic="true"/g' $MANIFEST
@@ -93,11 +99,21 @@ jobs:
           import android.view.View;
           import android.view.WindowManager;
           import android.webkit.JavascriptInterface;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
           import com.getcapacitor.BridgeActivity;
+          import org.json.JSONObject;
+          import java.io.ByteArrayOutputStream;
+          import java.io.InputStream;
+          import java.net.HttpURLConnection;
+          import java.net.URL;
+          import java.nio.charset.StandardCharsets;
+          import java.util.concurrent.ConcurrentHashMap;
 
           public class MainActivity extends BridgeActivity {
               private boolean jsInjected = false;
               private boolean isNativeFs = false;
+              private final ConcurrentHashMap<Integer, String> responseBodies = new ConcurrentHashMap<>();
 
               @Override
               public void onCreate(Bundle savedInstanceState) {
@@ -120,7 +136,9 @@ jobs:
 
               private void attachNativeBridge() {
                   if (!jsInjected && this.bridge != null && this.bridge.getWebView() != null) {
-                      this.bridge.getWebView().addJavascriptInterface(new NativeTVBridge(), "NativeTV");
+                      WebView wv = this.bridge.getWebView();
+                      wv.getSettings().setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+                      wv.addJavascriptInterface(new NativeTVBridge(), "NativeTV");
                       jsInjected = true;
                   }
               }
@@ -167,6 +185,103 @@ jobs:
                               }
                           }
                       });
+                  }
+
+                  @JavascriptInterface
+                  public String takeBody(final int reqId) {
+                      String b = responseBodies.remove(reqId);
+                      return b != null ? b : "";
+                  }
+
+                  @JavascriptInterface
+                  public void fetchUrl(final int reqId, final String rawUrl, final String userAgent, final String referer) {
+                      new Thread(new Runnable() {
+                          @Override
+                          public void run() {
+                              JSONObject res = new JSONObject();
+                              HttpURLConnection conn = null;
+                              try {
+                                  String currentUrl = rawUrl;
+                                  int code = 0;
+                                  String contentType = "";
+                                  String body = "";
+
+                                  for (int i = 0; i < 6; i++) {
+                                      URL url = new URL(currentUrl);
+                                      conn = (HttpURLConnection) url.openConnection();
+                                      conn.setInstanceFollowRedirects(false);
+                                      conn.setConnectTimeout(8000);
+                                      conn.setReadTimeout(15000);
+                                      conn.setRequestMethod("GET");
+                                      conn.setRequestProperty("Accept", "*/*");
+                                      conn.setRequestProperty("Connection", "close");
+                                      if (userAgent != null && !userAgent.isEmpty()) {
+                                          conn.setRequestProperty("User-Agent", userAgent);
+                                      }
+                                      if (referer != null && !referer.isEmpty()) {
+                                          conn.setRequestProperty("Referer", referer);
+                                      }
+
+                                      code = conn.getResponseCode();
+                                      if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                                          String loc = conn.getHeaderField("Location");
+                                          conn.disconnect();
+                                          conn = null;
+                                          if (loc == null || loc.isEmpty()) break;
+                                          currentUrl = new URL(url, loc).toString();
+                                          continue;
+                                      }
+
+                                      contentType = conn.getContentType() != null ? conn.getContentType() : "";
+                                      InputStream is = (code >= 200 && code < 400) ? conn.getInputStream() : conn.getErrorStream();
+                                      if (is != null) {
+                                          ByteArrayOutputStream out = new ByteArrayOutputStream();
+                                          byte[] buf = new byte[8192];
+                                          int n;
+                                          int total = 0;
+                                          int maxBytes = 12 * 1024 * 1024;
+                                          while ((n = is.read(buf)) != -1 && total < maxBytes) {
+                                              out.write(buf, 0, n);
+                                              total += n;
+                                          }
+                                          is.close();
+                                          body = out.toString(StandardCharsets.UTF_8.name());
+                                      }
+                                      conn.disconnect();
+                                      conn = null;
+                                      break;
+                                  }
+
+                                  responseBodies.put(reqId, body);
+                                  res.put("ok", code >= 200 && code < 300);
+                                  res.put("status", code);
+                                  res.put("finalUrl", currentUrl);
+                                  res.put("contentType", contentType);
+                                  res.put("bodyLen", body.length());
+                              } catch (Exception e) {
+                                  try {
+                                      res.put("ok", false);
+                                      res.put("status", 0);
+                                      res.put("error", e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName());
+                                  } catch (Exception ignored) {}
+                              } finally {
+                                  if (conn != null) conn.disconnect();
+                              }
+
+                              final String jsonStr = JSONObject.quote(res.toString());
+                              runOnUiThread(new Runnable() {
+                                  @Override
+                                  public void run() {
+                                      if (bridge != null && bridge.getWebView() != null) {
+                                          bridge.getWebView().evaluateJavascript(
+                                              "window.__tvNzmNativeHttpDone && window.__tvNzmNativeHttpDone(" + reqId + ", JSON.parse(" + jsonStr + "));",
+                                              null
+                                          );
+                                      }
+                                  }
+                              });
+                          }
+                      }).start();
                   }
               }
           }
