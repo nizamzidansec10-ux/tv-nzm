@@ -12,6 +12,7 @@
   <link rel="stylesheet" href="style.css" />
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/shaka-player@4/dist/shaka-player.compiled.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/mpegts.js@1/dist/mpegts.js" defer></script>
   <script src="app.js" defer></script>
   <script src="extra.js" defer></script>
 </head>
@@ -59,9 +60,10 @@
       <div class="marquee-bar"><marquee id="marqueeText" scrollamount="5">Selamat menonton di TV NZM</marquee></div>
 
       <div class="playlist-box">
-        <input type="text" id="playlistInput" placeholder="Tempel link .m3u / .m3u8 / .mpd atau #EXTM3U..." autocomplete="off" />
+        <input type="text" id="playlistInput" placeholder="Tempel link .m3u / .m3u8 / .mpd / URL / #EXTM3U..." autocomplete="off" />
         <input type="file" id="playlistFileInput" accept=".m3u,.m3u8,.txt,audio/x-mpegurl" hidden />
         <button type="button" id="fileLoadBtn" class="btn btn-secondary" title="Pilih file .m3u">&#128193;</button>
+        <button type="button" id="xtreamOpenBtn" class="btn btn-secondary" title="Login Xtream Codes">XC</button>
         <button type="button" id="loadBtn" class="btn btn-primary">Muat</button>
       </div>
 
@@ -76,7 +78,7 @@
       </div>
 
       <div id="channelList" class="channel-list">
-        <div class="empty-state">Belum ada saluran. Masukkan link .m3u / .m3u8 / .mpd atau ketuk &#128193;.</div>
+        <div class="empty-state">Belum ada saluran. Masukkan link .m3u / .m3u8 / .mpd, tekan XC untuk Xtream, atau ketuk &#128193;.</div>
       </div>
     </aside>
   </main>
@@ -88,6 +90,33 @@
         <button type="button" id="closeCategoryBtn" class="btn-icon">&#10005;</button>
       </div>
       <div id="categoryModalList" class="category-modal-list"></div>
+    </div>
+  </div>
+
+  <div id="xtreamModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2>Login Xtream Codes</h2>
+        <button type="button" id="closeXtreamBtn" class="btn-icon">&#10005;</button>
+      </div>
+      <div class="modal-body">
+        <div class="setting-col">
+          <span>Server URL (contoh: http://123msn.xyz:80)</span>
+          <input type="text" id="xtreamServer" placeholder="http://nama-server:port" autocomplete="off" />
+        </div>
+        <div class="setting-col">
+          <span>Username</span>
+          <input type="text" id="xtreamUser" placeholder="Username" autocomplete="off" />
+        </div>
+        <div class="setting-col">
+          <span>Password</span>
+          <input type="text" id="xtreamPass" placeholder="Password" autocomplete="off" />
+        </div>
+        <small id="xtreamStatus" style="opacity:0.85;line-height:1.4;">Otomatis mencoba get.php (m3u8/ts) lalu cadangan player_api.php.</small>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="xtreamLoadBtn" class="btn btn-primary full-btn">Muat Akun Xtream</button>
+      </div>
     </div>
   </div>
 
@@ -141,6 +170,11 @@
         <div class="setting-col">
           <span>Teks berjalan</span>
           <input type="text" id="marqueeInput" placeholder="Tulis teks berjalan..." />
+        </div>
+
+        <div class="setting-col">
+          <span>User-Agent khusus (kosong = otomatis OTT/TiviMate/VLC)</span>
+          <input type="text" id="uaInput" placeholder="contoh: OTT Navigator/1.6.7.4" autocomplete="off" />
         </div>
 
         <button type="button" id="proxyToggleBtn" class="btn btn-secondary">Proxy CORS: ON</button>
