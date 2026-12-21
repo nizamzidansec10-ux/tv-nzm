@@ -171,6 +171,7 @@ input[type="file"] { font-size: 12px; color: var(--text-muted); }
   background: rgba(0,0,0,0.25); color: var(--text-main); font-size: 13px; text-align: left; cursor: pointer;
 }
 .cat-item.active { border-color: var(--accent-color); background: rgba(212,175,55,0.15); font-weight: 700; }
+
 .mode-pill {
   width: auto !important;
   min-width: 44px;
@@ -182,6 +183,25 @@ input[type="file"] { font-size: 12px; color: var(--text-muted); }
 .mode-pill.is-native {
   background: var(--accent-color, #d4af37) !important;
   color: #09090b !important;
+}
+#refreshBtn,
+#xtreamOpenBtn,
+#fileLoadBtn {
+  padding-left: 8px;
+  padding-right: 8px;
+  flex-shrink: 0;
+}
+#loadBtn {
+  flex-shrink: 0;
+}
+#refreshBtn .refresh-ico {
+  display: inline-block;
+}
+#refreshBtn.is-loading .refresh-ico {
+  animation: tvnzmSpin 0.8s linear infinite;
+}
+@keyframes tvnzmSpin {
+  to { transform: rotate(360deg); }
 }
 button:focus-visible,
 select:focus-visible,
