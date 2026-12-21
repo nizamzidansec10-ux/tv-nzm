@@ -490,6 +490,12 @@ jobs:
                   btnPrev.setOnClickListener(v -> stepNativeChannel(-1));
                   nativeNextBtn = makeTopBtn("▶");
                   nativeNextBtn.setOnClickListener(v -> stepNativeChannel(1));
+                  Button btnReload = makeTopBtn("↻");
+                  btnReload.setOnClickListener(v -> {
+                      if (!currentPayloadJson.isEmpty()) {
+                          startNativeFromJson(currentPayloadJson, null);
+                      }
+                  });
                   nativeAspectBtn = makeTopBtn("Pas");
                   nativeAspectBtn.setOnClickListener(v -> cycleAspect());
                   Button btnWeb = makeTopBtn("Web");
@@ -499,6 +505,7 @@ jobs:
 
                   nativeTopBar.addView(btnPrev);
                   nativeTopBar.addView(nativeNextBtn);
+                  nativeTopBar.addView(btnReload);
                   nativeTopBar.addView(nativeAspectBtn);
                   nativeTopBar.addView(btnWeb);
                   nativeTopBar.addView(btnClose);
@@ -844,6 +851,9 @@ jobs:
                                       conn.setRequestMethod("GET");
                                       conn.setRequestProperty("Accept", "*/*");
                                       conn.setRequestProperty("Connection", "close");
+                                      conn.setUseCaches(false);
+                                      conn.setRequestProperty("Cache-Control", "no-cache, no-store, must-revalidate");
+                                      conn.setRequestProperty("Pragma", "no-cache");
                                       if (userAgent != null && !userAgent.isEmpty()) {
                                           conn.setRequestProperty("User-Agent", userAgent);
                                       }
@@ -925,6 +935,7 @@ jobs:
                                           conn.setRequestProperty("Accept", "*/*");
                                           conn.setRequestProperty("Range", "bytes=0-1023");
                                           conn.setRequestProperty("Connection", "close");
+                                          conn.setUseCaches(false);
                                           if (userAgent != null && !userAgent.isEmpty()) {
                                               conn.setRequestProperty("User-Agent", userAgent);
                                           }
