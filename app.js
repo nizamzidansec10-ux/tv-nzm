@@ -154,7 +154,7 @@ function nativeFetch(url, ua = "", ref = "") {
   });
 }
 
-async function fetchOnce(url, ua = "", ref = "") {
+async function fetchOnce(url, ua = "", ref = "", noCache = false) {
   if (typeof window.NativeTV?.fetchUrl === "function") {
     const n = await nativeFetch(url, ua, ref);
     if (n) return { ...n, via: "native" };
@@ -162,7 +162,7 @@ async function fetchOnce(url, ua = "", ref = "") {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), 12000);
   try {
-    const r = await fetch(url, { signal: ctrl.signal });
+    const r = await fetch(url, { signal: ctrl.signal, cache: noCache ? "no-store" : "default" });
     return { ok: r.ok, status: r.status, finalUrl: r.url || url, contentType: r.headers.get("content-type") || "", body: await r.text(), via: "web" };
   } catch (e) {
     return { ok: false, status: 0, body: "", error: e.message || "Gagal koneksi", via: "web" };
@@ -171,11 +171,11 @@ async function fetchOnce(url, ua = "", ref = "") {
   }
 }
 
-async function fetchViaProxyOnce(url, ua = "", ref = "") {
+async function fetchViaProxyOnce(url, ua = "", ref = "", noCache = false) {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), 12000);
   try {
-    const r = await fetch(pakaiProxy(url, true, ref, ua), { signal: ctrl.signal });
+    const r = await fetch(pakaiProxy(url, true, ref, ua), { signal: ctrl.signal, cache: noCache ? "no-store" : "default" });
     return { ok: r.ok, status: r.status, finalUrl: url, contentType: r.headers.get("content-type") || "", body: await r.text(), via: "proxy" };
   } catch (e) {
     return { ok: false, status: 0, body: "", error: e.message || "Proxy gagal", via: "proxy" };
@@ -289,15 +289,15 @@ function extractXtreamCreds(rawUrl) {
   return null;
 }
 
-async function fetchJsonSmart(url, ua) {
-  let r = await fetchOnce(url, ua);
-  if (!r.ok && r.status === 0) r = await fetchViaProxyOnce(url, ua);
+async function fetchJsonSmart(url, ua, noCache = false) {
+  let r = await fetchOnce(url, ua, "", noCache);
+  if (!r.ok && r.status === 0) r = await fetchViaProxyOnce(url, ua, "", noCache);
   if (!r.ok && !r.body) throw new Error(r.error || `HTTP ${r.status}`);
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
   return JSON.parse(r.body);
 }
 
-async function loadXtreamSource(rawServer, rawUser, rawPass, statusCb) {
+async function loadXtreamSource(rawServer, rawUser, rawPass, statusCb, isRefresh = false) {
   const srv = (rawServer || "").trim().replace(/\/+$/, "");
   const user = (rawUser || "").trim();
   const pass = (rawPass || "").trim();
@@ -313,7 +313,7 @@ async function loadXtreamSource(rawServer, rawUser, rawPass, statusCb) {
     statusCb?.(`Mengecek akun di ${base}...`);
     let allowedExt = "m3u8";
     try {
-      const info = await fetchJsonSmart(`${base}/player_api.php?username=${uEnc}&password=${pEnc}`, ua);
+      const info = await fetchJsonSmart(`${base}/player_api.php?username=${uEnc}&password=${pEnc}`, ua, isRefresh);
       const ui = info?.user_info;
       if (ui && (ui.auth === 0 || String(ui.auth) === "0")) throw new Error("Login ditolak (username/password salah).");
       if (ui?.status && !/active/i.test(ui.status)) throw new Error(`Status akun: ${ui.status} (kedaluwarsa / nonaktif).`);
@@ -331,12 +331,12 @@ async function loadXtreamSource(rawServer, rawUser, rawPass, statusCb) {
 
     for (const mUrl of m3uUrls) {
       statusCb?.("Mengambil daftar saluran (get.php)...");
-      let r = await fetchOnce(mUrl, ua);
-      if (!r.ok && r.status === 0) r = await fetchViaProxyOnce(mUrl, ua);
+      let r = await fetchOnce(mUrl, ua, "", isRefresh);
+      if (!r.ok && r.status === 0) r = await fetchViaProxyOnce(mUrl, ua, "", isRefresh);
       if (r.body) {
         try {
           const parsed = parseM3U(r.body);
-          saveAndRenderChannels(parsed, mUrl);
+          isRefresh ? commitChannels(parsed, mUrl, true) : saveAndRenderChannels(parsed, mUrl);
           return parsed.length;
         } catch (e) { lastErr = e.message; }
       } else { lastErr = r.error || `HTTP ${r.status}`; }
@@ -344,8 +344,8 @@ async function loadXtreamSource(rawServer, rawUser, rawPass, statusCb) {
 
     try {
       statusCb?.("get.php gagal, mencoba player_api.php...");
-      const cats = await fetchJsonSmart(`${base}/player_api.php?username=${uEnc}&password=${pEnc}&action=get_live_categories`, ua);
-      const streams = await fetchJsonSmart(`${base}/player_api.php?username=${uEnc}&password=${pEnc}&action=get_live_streams`, ua);
+      const cats = await fetchJsonSmart(`${base}/player_api.php?username=${uEnc}&password=${pEnc}&action=get_live_categories`, ua, isRefresh);
+      const streams = await fetchJsonSmart(`${base}/player_api.php?username=${uEnc}&password=${pEnc}&action=get_live_streams`, ua, isRefresh);
       if (Array.isArray(streams) && streams.length) {
         const catMap = {};
         if (Array.isArray(cats)) cats.forEach((c) => { catMap[String(c.category_id)] = c.category_name; });
@@ -357,7 +357,8 @@ async function loadXtreamSource(rawServer, rawUser, rawPass, statusCb) {
             logo: s.stream_icon || "", url, ref: "", ua: state.customUa || "", licenseType: "", licenseKey: ""
           };
         });
-        saveAndRenderChannels(channels, `${base}/player_api.php?username=${uEnc}&password=${pEnc}`);
+        const apiUrl = `${base}/player_api.php?username=${uEnc}&password=${pEnc}`;
+        isRefresh ? commitChannels(channels, apiUrl, true) : saveAndRenderChannels(channels, apiUrl);
         return channels.length;
       }
     } catch (e) { lastErr = e.message; }
@@ -365,11 +366,11 @@ async function loadXtreamSource(rawServer, rawUser, rawPass, statusCb) {
   throw new Error(lastErr);
 }
 
-/* ---------- Muat Playlist Multi-Format ---------- */
-async function loadPlaylistSource(raw) {
-  const input = (raw || "").trim();
+/* ---------- Muat & Refresh Playlist Multi-Format ---------- */
+async function loadPlaylistSource(raw, isRefresh = false) {
+  const input = (raw || "").trim() || (isRefresh ? (localStorage.getItem(KEY.URL) || "").trim() : "");
   if (!input) return showStatus("Masukkan link .m3u / .m3u8 / .mpd atau tekan XC");
-  showStatus("Memuat daftar saluran...", false);
+  showStatus(isRefresh ? "Merefresh link playlist..." : "Memuat daftar saluran...", false);
 
   try {
     if (/^https?:\/\/(www\.)?(t\.me|telegram\.me)\//i.test(input)) {
@@ -377,18 +378,18 @@ async function loadPlaylistSource(raw) {
     }
     if (input.includes("#EXTINF") || input.startsWith("#EXTM3U")) {
       const parsed = parseM3U(input);
-      saveAndRenderChannels(parsed, "");
-      return showStatus(`Berhasil memuat ${parsed.length} saluran`);
+      isRefresh ? commitChannels(parsed, "", true) : saveAndRenderChannels(parsed, "");
+      return showStatus(isRefresh ? `Link di-refresh: ${parsed.length} saluran` : `Berhasil memuat ${parsed.length} saluran`);
     }
     const creds = extractXtreamCreds(input);
     if (creds && /\/player_api\.php/i.test(input)) {
-      const count = await loadXtreamSource(creds.server, creds.username, creds.password, (m) => showStatus(m, false));
-      return showStatus(`Berhasil memuat ${count} saluran dari Xtream`);
+      const count = await loadXtreamSource(creds.server, creds.username, creds.password, (m) => showStatus(m, false), isRefresh);
+      return showStatus(isRefresh ? `Xtream di-refresh: ${count} saluran` : `Berhasil memuat ${count} saluran dari Xtream`);
     }
     if (!/\/get\.php(\?|$)/i.test(input) && /\.(m3u8|mpd|ts)(\?|#|$)/i.test(input)) {
       const directUrl = /^https?:\/\//i.test(input) ? input : `https://${input}`;
       const ch = [{ id: `0-${directUrl}`, name: "Live Stream", group: "Langsung", logo: "", url: directUrl, ref: "", ua: "", licenseType: "", licenseKey: "" }];
-      saveAndRenderChannels(ch, directUrl);
+      isRefresh ? commitChannels(ch, directUrl, true) : saveAndRenderChannels(ch, directUrl);
       return playChannel(ch[0]);
     }
 
@@ -399,7 +400,7 @@ async function loadPlaylistSource(raw) {
 
     for (const url of urlCandidates) {
       for (const ua of uaCandidates) {
-        const r = await fetchOnce(url, ua);
+        const r = await fetchOnce(url, ua, "", isRefresh);
         if (r.status === 0) {
           gotNetworkFailure = true;
           lastErr = r.error || "Koneksi gagal / SSL error";
@@ -408,8 +409,9 @@ async function loadPlaylistSource(raw) {
         if (r.body) {
           try {
             const parsed = parseM3U(r.body);
-            saveAndRenderChannels(parsed, r.finalUrl || url);
-            return showStatus(`Berhasil memuat ${parsed.length} saluran`);
+            // Simpan link asli agar refresh berikutnya tidak terkunci di URL redirect yang kedaluwarsa
+            isRefresh ? commitChannels(parsed, input, true) : saveAndRenderChannels(parsed, input);
+            return showStatus(isRefresh ? `Link di-refresh: ${parsed.length} saluran` : `Berhasil memuat ${parsed.length} saluran`);
           } catch (e) {
             lastErr = e.message;
             if (e.message.startsWith("Respons JSON API")) return showStatus(`Gagal: ${lastErr}`, true, 6500);
@@ -421,12 +423,12 @@ async function loadPlaylistSource(raw) {
         }
       }
       if (gotNetworkFailure) {
-        const pr = await fetchViaProxyOnce(url, uaCandidates[0]);
+        const pr = await fetchViaProxyOnce(url, uaCandidates[0], "", isRefresh);
         if (pr.body) {
           try {
             const parsed = parseM3U(pr.body);
-            saveAndRenderChannels(parsed, url);
-            return showStatus(`Berhasil memuat ${parsed.length} saluran (via Proxy)`);
+            isRefresh ? commitChannels(parsed, input, true) : saveAndRenderChannels(parsed, input);
+            return showStatus(isRefresh ? `Link di-refresh: ${parsed.length} saluran (via Proxy)` : `Berhasil memuat ${parsed.length} saluran (via Proxy)`);
           } catch (e) { lastErr = e.message; }
         } else if (pr.status > 0) {
           lastErr = `HTTP ${pr.status} (via Proxy)`;
@@ -436,28 +438,58 @@ async function loadPlaylistSource(raw) {
 
     if (creds) {
       showStatus("get.php gagal, mencoba player_api.php...", false);
-      const count = await loadXtreamSource(creds.server, creds.username, creds.password, (m) => showStatus(m, false));
-      return showStatus(`Berhasil memuat ${count} saluran dari Xtream`);
+      const count = await loadXtreamSource(creds.server, creds.username, creds.password, (m) => showStatus(m, false), isRefresh);
+      return showStatus(isRefresh ? `Xtream di-refresh: ${count} saluran` : `Berhasil memuat ${count} saluran dari Xtream`);
     }
-    showStatus(`Gagal memuat: ${lastErr}`, true, 6500);
+    showStatus(`Gagal ${isRefresh ? "refresh" : "memuat"}: ${lastErr}`, true, 6500);
   } catch (e) {
-    showStatus(`Gagal memuat: ${e.message}`, true, 6500);
+    showStatus(`Gagal ${isRefresh ? "refresh" : "memuat"}: ${e.message}`, true, 6500);
   }
 }
 
-function saveAndRenderChannels(channels, sourceUrl) {
+async function refreshPlaylist() {
+  const inp = $("playlistInput");
+  const target = (inp?.value || "").trim() || (localStorage.getItem(KEY.URL) || "").trim();
+  if (!target) return showStatus("Belum ada link playlist untuk di-refresh");
+  if (inp && !inp.value.trim()) inp.value = target;
+
+  const btn = $("refreshBtn");
+  if (btn?.disabled) return;
+  if (btn) { btn.disabled = true; btn.classList.add("is-loading"); }
+  try {
+    await loadPlaylistSource(target, true);
+  } finally {
+    if (btn) { btn.disabled = false; btn.classList.remove("is-loading"); }
+  }
+}
+
+function commitChannels(channels, sourceUrl, isRefresh = false) {
   state.channels = channels;
   state.selectedGroup = "ALL";
-  const valid = new Set(channels.map((c) => c.url)), kept = {};
-  for (const u of Object.keys(state.status)) if (valid.has(u)) kept[u] = state.status[u];
-  state.status = kept;
+  if (isRefresh) {
+    state.status = {};
+    Object.keys(hostRouteCache).forEach((k) => delete hostRouteCache[k]);
+    if (state.currentChannel) {
+      const updated = channels.find((c) => c.url === state.currentChannel.url)
+        || channels.find((c) => c.name === state.currentChannel.name);
+      if (updated) state.currentChannel = updated;
+    }
+  } else {
+    const valid = new Set(channels.map((c) => c.url)), kept = {};
+    for (const u of Object.keys(state.status)) if (valid.has(u)) kept[u] = state.status[u];
+    state.status = kept;
+  }
   const savedOk = safeSetItem(KEY.CH, JSON.stringify(channels));
-  safeSetItem(KEY.STATUS, JSON.stringify(kept));
+  safeSetItem(KEY.STATUS, JSON.stringify(state.status));
   if (sourceUrl) safeSetItem(KEY.URL, sourceUrl);
   if (!savedOk) showStatus(`Dimuat ${channels.length} saluran (terlalu besar untuk disimpan lokal)`, true, 5000);
   populateGroups();
   renderChannelList();
-  runChecks();
+  runChecks(isRefresh);
+}
+
+function saveAndRenderChannels(channels, sourceUrl) {
+  commitChannels(channels, sourceUrl, false);
 }
 
 /* ---------- Cek Saluran Cepat (32x Paralel + Host Skip) ---------- */
@@ -1082,6 +1114,7 @@ function initApp() {
 
   const inp = $("playlistInput");
   $("loadBtn")?.addEventListener("click", () => loadPlaylistSource(inp?.value));
+  $("refreshBtn")?.addEventListener("click", refreshPlaylist);
   inp?.addEventListener("keydown", (e) => { if (e.key === "Enter") loadPlaylistSource(inp.value); });
 
   $("fileLoadBtn")?.addEventListener("click", () => $("playlistFileInput")?.click());
