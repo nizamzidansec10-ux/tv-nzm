@@ -1,16 +1,34 @@
 (function () {
   const STORE_KEY = "tvnzm_state_v1";
   const CACHE_PREFIX = "tvnzm_cache_";
-  const RENDER_STEP = 120;
+  const IDB_NAME = "tvnzm_cache_db";
+  const IDB_STORE = "slots";
+  const RENDER_STEP = 80;
+  const PARSE_CHUNK_LINES = 2500;
   const MAX_RECENT = 30;
+  const MAX_WEB_RETRY = 3;
+  const RETRY_DELAYS_MS = [2000, 4000, 6000];
+  const STALL_TIMEOUT_MS = 12000;
 
   const $ = (id) => document.getElementById(id);
 
   let hlsInstance = null;
   let fetchSeq = 1;
+  let loadSeq = 0;
+  let renderedCount = 0;
   const pendingHttp = new Map();
   let toastTimer = null;
   let activeSlotTab = "m3u";
+  let idbPromise = null;
+
+  // State reconnect / retry untuk pemutar Web
+  let webPlayerSeq = 0;
+  let webRetryCount = 0;
+  let webRetryTimer = null;
+  let webCountdownTimer = null;
+  let webStallTimer = null;
+  let webUserCancelledRetry = false;
+  let webMediaRecoveryTried = false;
 
   const state = {
     slots: [],
@@ -22,6 +40,8 @@
     recent: [],
     currentChannel: null,
     mode: "native",
+    autoScan: false,
+    autoRetry: true,
     category: "",
     search: "",
     onlyFav: false,
@@ -135,6 +155,93 @@
     return slot.url || "";
   }
 
+  // IndexedDB cache untuk playlist besar (cadangan localStorage)
+  function openCacheDb() {
+    if (idbPromise) return idbPromise;
+    idbPromise = new Promise((resolve) => {
+      try {
+        if (!("indexedDB" in window)) return resolve(null);
+        const req = indexedDB.open(IDB_NAME, 1);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains(IDB_STORE)) {
+            db.createObjectStore(IDB_STORE);
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => resolve(null);
+      } catch (_) {
+        resolve(null);
+      }
+    });
+    return idbPromise;
+  }
+
+  async function saveSlotCache(slotId, channels) {
+    const db = await openCacheDb();
+    if (db) {
+      const ok = await new Promise((resolve) => {
+        try {
+          const tx = db.transaction(IDB_STORE, "readwrite");
+          tx.objectStore(IDB_STORE).put(channels, slotId);
+          tx.oncomplete = () => resolve(true);
+          tx.onerror = () => resolve(false);
+        } catch (_) {
+          resolve(false);
+        }
+      });
+      if (ok) {
+        try { localStorage.removeItem(CACHE_PREFIX + slotId); } catch (_) {}
+        return;
+      }
+    }
+    try {
+      if (channels.length <= 2500) {
+        localStorage.setItem(CACHE_PREFIX + slotId, JSON.stringify(channels));
+      }
+    } catch (_) {}
+  }
+
+  async function loadSlotCache(slotId) {
+    const db = await openCacheDb();
+    if (db) {
+      const data = await new Promise((resolve) => {
+        try {
+          const tx = db.transaction(IDB_STORE, "readonly");
+          const req = tx.objectStore(IDB_STORE).get(slotId);
+          req.onsuccess = () => resolve(req.result || null);
+          req.onerror = () => resolve(null);
+        } catch (_) {
+          resolve(null);
+        }
+      });
+      if (Array.isArray(data)) return data;
+    }
+    try {
+      const raw = localStorage.getItem(CACHE_PREFIX + slotId);
+      return raw ? JSON.parse(raw) : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function removeSlotCache(slotId) {
+    try { localStorage.removeItem(CACHE_PREFIX + slotId); } catch (_) {}
+    const db = await openCacheDb();
+    if (db) {
+      await new Promise((resolve) => {
+        try {
+          const tx = db.transaction(IDB_STORE, "readwrite");
+          tx.objectStore(IDB_STORE).delete(slotId);
+          tx.oncomplete = () => resolve(true);
+          tx.onerror = () => resolve(false);
+        } catch (_) {
+          resolve(false);
+        }
+      });
+    }
+  }
+
   function loadState() {
     try {
       const raw = localStorage.getItem(STORE_KEY);
@@ -146,6 +253,8 @@
         if (parsed.statuses && typeof parsed.statuses === "object") state.statuses = parsed.statuses;
         if (Array.isArray(parsed.recent)) state.recent = parsed.recent.slice(0, MAX_RECENT);
         if (parsed.mode === "web" || parsed.mode === "native") state.mode = parsed.mode;
+        if (typeof parsed.autoScan === "boolean") state.autoScan = parsed.autoScan;
+        if (typeof parsed.autoRetry === "boolean") state.autoRetry = parsed.autoRetry;
       }
     } catch (_) {}
 
@@ -163,10 +272,12 @@
         favorites: state.favorites,
         statuses: state.statuses,
         recent: state.recent.slice(0, MAX_RECENT),
-        mode: state.mode
+        mode: state.mode,
+        autoScan: state.autoScan,
+        autoRetry: state.autoRetry
       }));
     } catch (_) {
-      toast("Penyimpanan penuh — hapus sebagian slot besar.");
+      toast("Penyimpanan penuh — hapus sebagian slot atau riwayat.");
     }
   }
 
@@ -204,27 +315,6 @@
     return state.channels.find((c) => c.id === id) || state.recent.find((c) => c.id === id) || null;
   }
 
-  function saveSlotCache(slotId, channels) {
-    try {
-      localStorage.setItem(CACHE_PREFIX + slotId, JSON.stringify(channels));
-    } catch (_) {}
-  }
-
-  function loadSlotCache(slotId) {
-    try {
-      const raw = localStorage.getItem(CACHE_PREFIX + slotId);
-      return raw ? JSON.parse(raw) : null;
-    } catch (_) {
-      return null;
-    }
-  }
-
-  function removeSlotCache(slotId) {
-    try {
-      localStorage.removeItem(CACHE_PREFIX + slotId);
-    } catch (_) {}
-  }
-
   // Native HTTP bridge (bebas CORS di APK) + fallback fetch browser
   window.__tvNzmNativeHttpDone = function (reqId, res) {
     const entry = pendingHttp.get(reqId);
@@ -254,7 +344,7 @@
         const timer = setTimeout(() => {
           pendingHttp.delete(id);
           resolve({ ok: false, status: 0, body: "", error: "Timeout" });
-        }, 20000);
+        }, 25000);
         pendingHttp.set(id, { resolve, timer });
         try {
           window.NativeTV.fetchUrl(id, url, ua || "", ref || "");
@@ -324,67 +414,86 @@
     return { url, ua, ref };
   }
 
+  function parseM3ULineStep(line, ctx) {
+    if (!line) return;
+    if (line.startsWith("#EXTINF")) {
+      ctx.meta = {
+        name: extractExtinfName(line),
+        group: parseAttr(line, "group-title") || "Umum",
+        logo: safeHttpUrl(parseAttr(line, "tvg-logo")),
+        ua: ctx.defaultUa,
+        ref: ctx.defaultRef,
+        licenseType: "",
+        licenseKey: ""
+      };
+    } else if (line.startsWith("#EXTVLCOPT:")) {
+      if (!ctx.meta) ctx.meta = { name: "Saluran", group: "Umum", logo: "", ua: ctx.defaultUa, ref: ctx.defaultRef, licenseType: "", licenseKey: "" };
+      const val = line.slice("#EXTVLCOPT:".length).trim();
+      const eq = val.indexOf("=");
+      if (eq > 0) {
+        const k = val.slice(0, eq).trim().toLowerCase();
+        const v = val.slice(eq + 1).trim();
+        if (k === "http-user-agent") ctx.meta.ua = v;
+        else if (k === "http-referrer" || k === "http-referer") ctx.meta.ref = v;
+      }
+    } else if (line.startsWith("#KODIPROP:")) {
+      if (!ctx.meta) ctx.meta = { name: "Saluran", group: "Umum", logo: "", ua: ctx.defaultUa, ref: ctx.defaultRef, licenseType: "", licenseKey: "" };
+      const val = line.slice("#KODIPROP:".length).trim();
+      const eq = val.indexOf("=");
+      if (eq > 0) {
+        const k = val.slice(0, eq).trim().toLowerCase();
+        const v = val.slice(eq + 1).trim();
+        if (k.includes("license_type")) ctx.meta.licenseType = v;
+        else if (k.includes("license_key")) ctx.meta.licenseKey = v;
+      }
+    } else if (line.startsWith("#EXTGRP:")) {
+      if (ctx.meta) ctx.meta.group = line.slice(8).trim() || ctx.meta.group;
+    } else if (!line.startsWith("#")) {
+      const parsed = splitPipeOptions(line);
+      if (/^https?:\/\//i.test(parsed.url)) {
+        const base = ctx.meta || { name: parsed.url.split("/").pop() || "Saluran", group: "Umum", logo: "", ua: ctx.defaultUa, ref: ctx.defaultRef, licenseType: "", licenseKey: "" };
+        ctx.out.push({
+          id: makeId(parsed.url),
+          name: base.name || "Saluran",
+          group: base.group || "Umum",
+          logo: base.logo || "",
+          url: parsed.url,
+          ua: parsed.ua || base.ua || ctx.defaultUa,
+          ref: parsed.ref || base.ref || ctx.defaultRef,
+          licenseType: base.licenseType || "",
+          licenseKey: base.licenseKey || ""
+        });
+      }
+      ctx.meta = null;
+    }
+  }
+
   function parseM3U(text, defaultUa, defaultRef) {
     const lines = String(text || "").replace(/^\uFEFF/, "").split(/\r?\n/);
-    const out = [];
-    let meta = null;
-
+    const ctx = { out: [], meta: null, defaultUa: defaultUa || "", defaultRef: defaultRef || "" };
     for (let i = 0; i < lines.length; i++) {
-      const line = lines[i].trim();
-      if (!line) continue;
+      parseM3ULineStep(lines[i].trim(), ctx);
+    }
+    return ctx.out;
+  }
 
-      if (line.startsWith("#EXTINF")) {
-        meta = {
-          name: extractExtinfName(line),
-          group: parseAttr(line, "group-title") || "Umum",
-          logo: safeHttpUrl(parseAttr(line, "tvg-logo")),
-          ua: defaultUa || "",
-          ref: defaultRef || "",
-          licenseType: "",
-          licenseKey: ""
-        };
-      } else if (line.startsWith("#EXTVLCOPT:")) {
-        if (!meta) meta = { name: "Saluran", group: "Umum", logo: "", ua: defaultUa || "", ref: defaultRef || "", licenseType: "", licenseKey: "" };
-        const val = line.slice("#EXTVLCOPT:".length).trim();
-        const eq = val.indexOf("=");
-        if (eq > 0) {
-          const k = val.slice(0, eq).trim().toLowerCase();
-          const v = val.slice(eq + 1).trim();
-          if (k === "http-user-agent") meta.ua = v;
-          else if (k === "http-referrer" || k === "http-referer") meta.ref = v;
-        }
-      } else if (line.startsWith("#KODIPROP:")) {
-        if (!meta) meta = { name: "Saluran", group: "Umum", logo: "", ua: defaultUa || "", ref: defaultRef || "", licenseType: "", licenseKey: "" };
-        const val = line.slice("#KODIPROP:".length).trim();
-        const eq = val.indexOf("=");
-        if (eq > 0) {
-          const k = val.slice(0, eq).trim().toLowerCase();
-          const v = val.slice(eq + 1).trim();
-          if (k.includes("license_type")) meta.licenseType = v;
-          else if (k.includes("license_key")) meta.licenseKey = v;
-        }
-      } else if (line.startsWith("#EXTGRP:")) {
-        if (meta) meta.group = line.slice(8).trim() || meta.group;
-      } else if (!line.startsWith("#")) {
-        const parsed = splitPipeOptions(line);
-        if (/^https?:\/\//i.test(parsed.url)) {
-          const base = meta || { name: parsed.url.split("/").pop() || "Saluran", group: "Umum", logo: "", ua: defaultUa || "", ref: defaultRef || "", licenseType: "", licenseKey: "" };
-          out.push({
-            id: makeId(parsed.url),
-            name: base.name || "Saluran",
-            group: base.group || "Umum",
-            logo: base.logo || "",
-            url: parsed.url,
-            ua: parsed.ua || base.ua || defaultUa || "",
-            ref: parsed.ref || base.ref || defaultRef || "",
-            licenseType: base.licenseType || "",
-            licenseKey: base.licenseKey || ""
-          });
-        }
-        meta = null;
+  // Parsing bertahap agar UI tetap ringan untuk playlist besar
+  async function parseM3UAsync(text, defaultUa, defaultRef, onProgress) {
+    const lines = String(text || "").replace(/^\uFEFF/, "").split(/\r?\n/);
+    const total = lines.length;
+    const ctx = { out: [], meta: null, defaultUa: defaultUa || "", defaultRef: defaultRef || "" };
+
+    for (let i = 0; i < total; i += PARSE_CHUNK_LINES) {
+      const end = Math.min(i + PARSE_CHUNK_LINES, total);
+      for (let j = i; j < end; j++) {
+        parseM3ULineStep(lines[j].trim(), ctx);
+      }
+      if (typeof onProgress === "function") onProgress(end, total, ctx.out.length);
+      if (end < total) {
+        await new Promise((r) => setTimeout(r, 0));
       }
     }
-    return out;
+    return ctx.out;
   }
 
   function updateModeUI() {
@@ -398,6 +507,24 @@
     const sw = $("btnSwitchNative");
     if (sw) sw.classList.toggle("hidden", !isNative());
     document.body.classList.toggle("is-tv", isTv());
+    syncAutoScanUI();
+    syncAutoRetryUI();
+  }
+
+  function syncAutoScanUI() {
+    const btn = $("btnAutoScan");
+    if (!btn) return;
+    btn.classList.toggle("active", !!state.autoScan);
+    btn.setAttribute("aria-pressed", String(!!state.autoScan));
+    setBtnLabel("btnAutoScan", state.autoScan ? "Auto-Scan: On" : "Auto-Scan: Off");
+  }
+
+  function syncAutoRetryUI() {
+    const btn = $("btnWebAutoRetry");
+    if (!btn) return;
+    btn.classList.toggle("active", !!state.autoRetry);
+    btn.setAttribute("aria-pressed", String(!!state.autoRetry));
+    setBtnLabel("btnWebAutoRetry", state.autoRetry ? "Auto-Retry" : "Retry Off");
   }
 
   function setStatus(text) {
@@ -428,6 +555,69 @@
       cats.map((g) => `<option value="${esc(g)}" ${g === state.category ? "selected" : ""}>${esc(g)}</option>`).join("");
   }
 
+  function updateDotInDom(chId, statusObj) {
+    const dot = document.querySelector(`[data-ch-id="${chId}"] .dot`);
+    if (!dot) return;
+    dot.classList.remove("ok", "fail");
+    if (statusObj && statusObj.state === "ok") dot.classList.add("ok");
+    else if (statusObj && statusObj.state === "fail") dot.classList.add("fail");
+    dot.title = statusObj ? (statusObj.reason || statusObj.state) : "Belum dicek";
+  }
+
+  function buildCardHtml(c, playingUrl) {
+    const fav = !!state.favorites[c.id];
+    const st = state.statuses[c.id];
+    const dotCls = st ? (st.state === "ok" ? "ok" : st.state === "fail" ? "fail" : "") : "";
+    const dotTitle = st ? (st.reason || st.state) : "Belum dicek";
+    const playingCls = playingUrl && playingUrl === c.url ? "playing" : "";
+    const init = esc(initials(c.name));
+    const starIco = fav ? "ico-star-fill" : "ico-star";
+    const logoHtml = c.logo
+      ? `<img src="${esc(c.logo)}" alt="" loading="lazy" data-fallback="1"><div class="logo-fallback" style="display:none">${init}</div>`
+      : `<div class="logo-fallback">${init}</div>`;
+    return `
+      <div class="card ${playingCls}" data-ch-id="${esc(c.id)}">
+        <button type="button" class="fav-btn ${fav ? "active" : ""}" data-fav="${esc(c.id)}" aria-label="${fav ? "Hapus favorit" : "Tambah favorit"}">
+          <svg class="ico ico-sm"><use href="#${starIco}"></use></svg>
+        </button>
+        <button type="button" class="card-main" data-play="${esc(c.id)}">
+          <div class="logo-box">${logoHtml}</div>
+          <div class="card-name-wrap">
+            <div class="card-name">${esc(c.name)}</div>
+          </div>
+          <div class="card-meta">
+            <span class="card-group">${esc(c.group || "Umum")}</span>
+            <span class="dot ${dotCls}" title="${esc(dotTitle)}"></span>
+          </div>
+        </button>
+      </div>`;
+  }
+
+  function wireLogoFallbacks(root) {
+    root.querySelectorAll("img[data-fallback]").forEach((img) => {
+      img.removeAttribute("data-fallback");
+      img.addEventListener("error", function () {
+        this.style.display = "none";
+        if (this.nextElementSibling) this.nextElementSibling.style.display = "flex";
+      }, { once: true });
+    });
+  }
+
+  function updateLoadProgress(shown, total) {
+    const moreWrap = $("loadMoreWrap");
+    const prog = $("loadProgress");
+    const btn = $("btnLoadMore");
+    if (!moreWrap || !btn) return;
+    if (total > shown) {
+      moreWrap.classList.remove("hidden");
+      if (prog) prog.textContent = `Menampilkan ${shown.toLocaleString("id-ID")} dari ${total.toLocaleString("id-ID")} saluran`;
+      btn.textContent = `Muat Lebih Banyak (+${Math.min(RENDER_STEP, total - shown)})`;
+    } else {
+      moreWrap.classList.add("hidden");
+      if (prog) prog.textContent = "";
+    }
+  }
+
   function applyFilters() {
     const q = state.search.trim().toLowerCase();
     const source = state.onlyRecent ? state.recent : state.channels;
@@ -441,17 +631,17 @@
       if (q && !c.name.toLowerCase().includes(q) && !(c.group || "").toLowerCase().includes(q)) return false;
       return true;
     });
-    renderChannels();
+    renderChannels(false);
   }
 
-  function renderChannels() {
+  function renderChannels(append) {
     const grid = $("channelGrid");
     const empty = $("emptyState");
     const emptyText = $("emptyText");
-    const moreWrap = $("loadMoreWrap");
-    if (!grid || !empty || !moreWrap) return;
+    if (!grid || !empty) return;
 
     if (!state.filtered.length) {
+      renderedCount = 0;
       grid.innerHTML = "";
       if (emptyText) {
         emptyText.textContent = state.onlyRecent
@@ -459,58 +649,48 @@
           : "Belum ada saluran yang tampil.";
       }
       empty.classList.remove("hidden");
-      moreWrap.classList.add("hidden");
+      updateLoadProgress(0, 0);
       return;
     }
 
     empty.classList.add("hidden");
-    const slice = state.filtered.slice(0, state.renderLimit);
     const playingUrl = state.currentChannel ? state.currentChannel.url : "";
+    const targetCount = Math.min(state.renderLimit, state.filtered.length);
 
-    grid.innerHTML = slice
-      .map((c) => {
-        const fav = !!state.favorites[c.id];
-        const st = state.statuses[c.id];
-        const dotCls = st ? (st.state === "ok" ? "ok" : st.state === "fail" ? "fail" : "") : "";
-        const dotTitle = st ? (st.reason || st.state) : "Belum dicek";
-        const playingCls = playingUrl && playingUrl === c.url ? "playing" : "";
-        const init = esc(initials(c.name));
-        const starIco = fav ? "ico-star-fill" : "ico-star";
-        const logoHtml = c.logo
-          ? `<img src="${esc(c.logo)}" alt="" loading="lazy" data-fallback="1"><div class="logo-fallback" style="display:none">${init}</div>`
-          : `<div class="logo-fallback">${init}</div>`;
-        return `
-          <div class="card ${playingCls}" data-ch-id="${esc(c.id)}">
-            <button type="button" class="fav-btn ${fav ? "active" : ""}" data-fav="${esc(c.id)}" aria-label="${fav ? "Hapus favorit" : "Tambah favorit"}">
-              <svg class="ico ico-sm"><use href="#${starIco}"></use></svg>
-            </button>
-            <button type="button" class="card-main" data-play="${esc(c.id)}">
-              <div class="logo-box">${logoHtml}</div>
-              <div class="card-name-wrap">
-                <div class="card-name">${esc(c.name)}</div>
-              </div>
-              <div class="card-meta">
-                <span class="card-group">${esc(c.group || "Umum")}</span>
-                <span class="dot ${dotCls}" title="${esc(dotTitle)}"></span>
-              </div>
-            </button>
-          </div>`;
-      })
-      .join("");
-
-    grid.querySelectorAll("img[data-fallback]").forEach((img) => {
-      img.addEventListener("error", function () {
-        this.style.display = "none";
-        if (this.nextElementSibling) this.nextElementSibling.style.display = "flex";
-      }, { once: true });
-    });
-
-    if (state.filtered.length > slice.length) {
-      moreWrap.classList.remove("hidden");
-      $("btnLoadMore").textContent = `Muat Lebih Banyak (${state.filtered.length - slice.length} tersisa)`;
+    if (append && renderedCount > 0 && renderedCount < targetCount) {
+      const tpl = document.createElement("template");
+      tpl.innerHTML = state.filtered
+        .slice(renderedCount, targetCount)
+        .map((c) => buildCardHtml(c, playingUrl))
+        .join("");
+      wireLogoFallbacks(tpl.content);
+      grid.appendChild(tpl.content);
+      renderedCount = targetCount;
     } else {
-      moreWrap.classList.add("hidden");
+      grid.innerHTML = state.filtered
+        .slice(0, targetCount)
+        .map((c) => buildCardHtml(c, playingUrl))
+        .join("");
+      wireLogoFallbacks(grid);
+      renderedCount = targetCount;
     }
+
+    updateLoadProgress(renderedCount, state.filtered.length);
+  }
+
+  function showMoreChannels() {
+    if (renderedCount >= state.filtered.length) return false;
+    state.renderLimit = Math.min(state.renderLimit + RENDER_STEP, state.filtered.length);
+    renderChannels(true);
+    return true;
+  }
+
+  function highlightPlayingCard() {
+    const curUrl = state.currentChannel ? state.currentChannel.url : "";
+    document.querySelectorAll("#channelGrid .card").forEach((card) => {
+      const ch = findChannelById(card.getAttribute("data-ch-id"));
+      card.classList.toggle("playing", !!(curUrl && ch && ch.url === curUrl));
+    });
   }
 
   function getActiveSlot() {
@@ -524,6 +704,7 @@
   }
 
   async function loadActiveSlot(forceRefresh) {
+    const mySeq = ++loadSeq;
     clearRecentMode();
     renderSlotBar();
     const slot = getActiveSlot();
@@ -536,60 +717,109 @@
     }
 
     if (!forceRefresh) {
-      const cached = loadSlotCache(slot.id);
+      const cached = await loadSlotCache(slot.id);
+      if (mySeq !== loadSeq) return;
       if (Array.isArray(cached) && cached.length) {
         state.channels = cached;
         state.renderLimit = RENDER_STEP;
         renderCategories();
         applyFilters();
-        setStatus(`${slot.name}: ${cached.length} saluran (cache).`);
+        setStatus(`${slot.name}: ${cached.length.toLocaleString("id-ID")} saluran (cache).`);
+        document.dispatchEvent(new CustomEvent("tvnzm-playlist-loaded", { detail: { slotId: slot.id, forceRefresh: false } }));
         return;
       }
     }
 
     const url = resolveSlotUrl(slot);
     if (slot.raw && !url) {
-      const list = parseM3U(slot.raw, slot.ua, slot.ref);
+      setStatus(`Memproses "${slot.name}"...`);
+      const list = await parseM3UAsync(slot.raw, slot.ua, slot.ref, (done, total, found) => {
+        if (mySeq === loadSeq && total > PARSE_CHUNK_LINES) {
+          setStatus(`Memproses "${slot.name}"... ${done.toLocaleString("id-ID")}/${total.toLocaleString("id-ID")} baris (${found.toLocaleString("id-ID")} saluran)`);
+        }
+      });
+      if (mySeq !== loadSeq) return;
       state.channels = list;
       state.renderLimit = RENDER_STEP;
-      saveSlotCache(slot.id, list);
+      await saveSlotCache(slot.id, list);
       renderCategories();
       applyFilters();
-      setStatus(`${slot.name}: ${list.length} saluran dimuat dari teks.`);
+      setStatus(`${slot.name}: ${list.length.toLocaleString("id-ID")} saluran dimuat dari teks.`);
+      document.dispatchEvent(new CustomEvent("tvnzm-playlist-loaded", { detail: { slotId: slot.id, forceRefresh: !!forceRefresh } }));
       return;
     }
 
     if (!url) return;
     setStatus(`Mengambil playlist "${slot.name}"...`);
     const res = await nativeFetch(url, slot.ua, slot.ref);
+    if (mySeq !== loadSeq) return;
     if (!res.ok || !res.body) {
       setStatus(`Gagal memuat "${slot.name}" (${res.status || res.error || "error"}).`);
       toast("Gagal memuat playlist");
       if (slot.raw) {
-        const list = parseM3U(slot.raw, slot.ua, slot.ref);
+        const list = await parseM3UAsync(slot.raw, slot.ua, slot.ref);
+        if (mySeq !== loadSeq) return;
         state.channels = list;
+        state.renderLimit = RENDER_STEP;
         renderCategories();
         applyFilters();
       }
       return;
     }
 
-    const list = parseM3U(res.body, slot.ua, slot.ref);
+    const list = await parseM3UAsync(res.body, slot.ua, slot.ref, (done, total, found) => {
+      if (mySeq === loadSeq && total > PARSE_CHUNK_LINES) {
+        setStatus(`Memproses "${slot.name}"... ${done.toLocaleString("id-ID")}/${total.toLocaleString("id-ID")} baris (${found.toLocaleString("id-ID")} saluran)`);
+      }
+    });
+    if (mySeq !== loadSeq) return;
     state.channels = list;
     state.renderLimit = RENDER_STEP;
-    saveSlotCache(slot.id, list);
+    await saveSlotCache(slot.id, list);
     renderCategories();
     applyFilters();
-    setStatus(`${slot.name}: ${list.length} saluran siap.`);
-    toast(`${list.length} saluran dimuat`);
+    setStatus(`${slot.name}: ${list.length.toLocaleString("id-ID")} saluran siap.`);
+    toast(`${list.length.toLocaleString("id-ID")} saluran dimuat`);
+    document.dispatchEvent(new CustomEvent("tvnzm-playlist-loaded", { detail: { slotId: slot.id, forceRefresh: !!forceRefresh } }));
   }
 
-  // Player (Native ExoPlayer Media3 & WebView HLS fallback)
+  // ---------- Pemutar Web + Kontrol Retry / Reconnect Otomatis ----------
+  function clearWebTimers() {
+    clearTimeout(webRetryTimer);
+    webRetryTimer = null;
+    clearInterval(webCountdownTimer);
+    webCountdownTimer = null;
+    clearTimeout(webStallTimer);
+    webStallTimer = null;
+  }
+
   function destroyWebHls() {
     if (hlsInstance) {
       try { hlsInstance.destroy(); } catch (_) {}
       hlsInstance = null;
     }
+  }
+
+  function showWebSpinner(show) {
+    const sp = $("webSpinner");
+    if (sp) sp.classList.toggle("hidden", !show);
+  }
+
+  function hideWebError() {
+    const err = $("webError");
+    if (err) err.classList.add("hidden");
+  }
+
+  function showWebError(text, showCancel) {
+    const err = $("webError");
+    const txt = $("webErrorText");
+    const btnCancel = $("btnWebErrCancel");
+    const btnExo = $("btnWebErrExo");
+    if (!err || !txt) return;
+    txt.textContent = text;
+    if (btnCancel) btnCancel.classList.toggle("hidden", !showCancel);
+    if (btnExo) btnExo.classList.toggle("hidden", !isNative());
+    err.classList.remove("hidden");
   }
 
   function setWebFullscreen(enable) {
@@ -601,81 +831,208 @@
     document.dispatchEvent(new Event("tvnzm-fs-change"));
   }
 
-  function closeWebPlayer() {
-    const box = $("playerContainer");
+  function resetVideoElement() {
     const vid = $("webVideo");
+    if (!vid) return;
+    vid.onplaying = null;
+    vid.oncanplay = null;
+    vid.onwaiting = null;
+    vid.onstalled = null;
+    vid.onerror = null;
+    vid.pause();
+    vid.removeAttribute("src");
+    vid.load();
+  }
+
+  function closeWebPlayer() {
+    webPlayerSeq++;
+    clearWebTimers();
     destroyWebHls();
-    if (vid) {
-      vid.pause();
-      vid.removeAttribute("src");
-      vid.load();
-    }
+    resetVideoElement();
+    showWebSpinner(false);
+    hideWebError();
+    const box = $("playerContainer");
     if (box) {
       box.classList.add("hidden");
       box.setAttribute("aria-hidden", "true");
     }
-    $("webError").classList.add("hidden");
     setWebFullscreen(false);
   }
 
-  function openWebPlayer(ch) {
+  function armStallWatchdog(ch, mySeq) {
+    clearTimeout(webStallTimer);
+    webStallTimer = setTimeout(() => {
+      if (mySeq !== webPlayerSeq) return;
+      const box = $("playerContainer");
+      const vid = $("webVideo");
+      if (!box || box.classList.contains("hidden") || !vid || vid.paused) return;
+      scheduleWebRetry(ch, "Koneksi macet (buffering timeout)", mySeq);
+    }, STALL_TIMEOUT_MS);
+  }
+
+  function scheduleWebRetry(ch, reason, seq) {
+    if (seq !== webPlayerSeq) return;
+    const box = $("playerContainer");
+    if (!box || box.classList.contains("hidden")) return;
+    if (!state.currentChannel || state.currentChannel.url !== ch.url) return;
+    if (webRetryTimer) return;
+
+    clearTimeout(webStallTimer);
+    webStallTimer = null;
+    destroyWebHls();
+    resetVideoElement();
+
+    if (webUserCancelledRetry || !state.autoRetry || webRetryCount >= MAX_WEB_RETRY) {
+      showWebSpinner(false);
+      state.statuses[ch.id] = { state: "fail", reason: reason || "WebView error", checkedAt: Date.now() };
+      saveState();
+      updateDotInDom(ch.id, state.statuses[ch.id]);
+      const suffix = webRetryCount >= MAX_WEB_RETRY && state.autoRetry
+        ? ` (gagal setelah ${MAX_WEB_RETRY}× percobaan)`
+        : "";
+      showWebError(`${reason || "Stream gagal dimuat"}${suffix}.`, false);
+      return;
+    }
+
+    webRetryCount++;
+    const delayMs = RETRY_DELAYS_MS[Math.min(webRetryCount - 1, RETRY_DELAYS_MS.length - 1)];
+    let remainingSec = Math.ceil(delayMs / 1000);
+    showWebSpinner(true);
+    showWebError(`${reason} — mencoba ulang (${webRetryCount}/${MAX_WEB_RETRY}) dalam ${remainingSec} dtk...`, true);
+
+    webCountdownTimer = setInterval(() => {
+      remainingSec--;
+      if (remainingSec > 0) {
+        showWebError(`${reason} — mencoba ulang (${webRetryCount}/${MAX_WEB_RETRY}) dalam ${remainingSec} dtk...`, true);
+      }
+    }, 1000);
+
+    webRetryTimer = setTimeout(() => {
+      clearWebTimers();
+      if (seq !== webPlayerSeq || webUserCancelledRetry) return;
+      openWebPlayer(ch, true);
+    }, delayMs);
+  }
+
+  function cancelWebRetry() {
+    webUserCancelledRetry = true;
+    clearWebTimers();
+    showWebSpinner(false);
+    showWebError("Sambung ulang otomatis dibatalkan.", false);
+  }
+
+  function manualWebRetry() {
+    if (!state.currentChannel) return;
+    clearWebTimers();
+    webRetryCount = 0;
+    webUserCancelledRetry = false;
+    openWebPlayer(state.currentChannel, false);
+  }
+
+  function openWebPlayer(ch, isRetry) {
     const box = $("playerContainer");
     const vid = $("webVideo");
-    const err = $("webError");
-    if (!box || !vid) return;
+    if (!box || !vid || !ch) return;
 
+    const mySeq = ++webPlayerSeq;
+    clearWebTimers();
     destroyWebHls();
-    err.classList.add("hidden");
+    resetVideoElement();
+    webMediaRecoveryTried = false;
+
+    if (!isRetry) {
+      webRetryCount = 0;
+      webUserCancelledRetry = false;
+      hideWebError();
+    } else {
+      showWebError(`Menyambungkan ulang (${webRetryCount}/${MAX_WEB_RETRY})...`, true);
+    }
+
     $("playerTitle").textContent = ch.name || "Live TV";
     box.classList.remove("hidden");
     box.setAttribute("aria-hidden", "false");
+    showWebSpinner(true);
     updateModeUI();
 
     const url = ch.url;
     const isHls = /\.m3u8|output=m3u8/i.test(url);
 
+    vid.onplaying = () => {
+      if (mySeq !== webPlayerSeq) return;
+      clearWebTimers();
+      webRetryCount = 0;
+      showWebSpinner(false);
+      hideWebError();
+      state.statuses[ch.id] = { state: "ok", reason: "WebView OK", checkedAt: Date.now() };
+      saveState();
+      updateDotInDom(ch.id, state.statuses[ch.id]);
+    };
+
+    vid.oncanplay = () => {
+      if (mySeq !== webPlayerSeq) return;
+      showWebSpinner(false);
+    };
+
+    vid.onwaiting = () => {
+      if (mySeq !== webPlayerSeq) return;
+      showWebSpinner(true);
+      armStallWatchdog(ch, mySeq);
+    };
+
+    vid.onstalled = () => {
+      if (mySeq !== webPlayerSeq) return;
+      showWebSpinner(true);
+      armStallWatchdog(ch, mySeq);
+    };
+
+    vid.onerror = () => {
+      if (mySeq !== webPlayerSeq) return;
+      scheduleWebRetry(ch, "Stream gagal dimuat di WebView", mySeq);
+    };
+
+    armStallWatchdog(ch, mySeq);
+
     if (isHls && window.Hls && window.Hls.isSupported()) {
-      hlsInstance = new window.Hls({ enableWorker: true, lowLatencyMode: true });
+      hlsInstance = new window.Hls({
+        enableWorker: true,
+        lowLatencyMode: true,
+        manifestLoadingMaxRetry: 1,
+        levelLoadingMaxRetry: 1,
+        fragLoadingMaxRetry: 2
+      });
       hlsInstance.loadSource(url);
       hlsInstance.attachMedia(vid);
       hlsInstance.on(window.Hls.Events.MANIFEST_PARSED, () => {
+        if (mySeq !== webPlayerSeq) return;
         vid.play().catch(() => {});
       });
       hlsInstance.on(window.Hls.Events.ERROR, (_, data) => {
-        if (data && data.fatal) {
-          err.textContent = "Stream WebView gagal dimuat — coba tombol ExoPlayer.";
-          err.classList.remove("hidden");
-          state.statuses[ch.id] = { state: "fail", reason: data.details || "HLS error" };
-          saveState();
-          renderChannels();
+        if (mySeq !== webPlayerSeq || !data || !data.fatal) return;
+        if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR && !webMediaRecoveryTried) {
+          webMediaRecoveryTried = true;
+          try {
+            hlsInstance.recoverMediaError();
+            return;
+          } catch (_) {}
         }
+        const reason = data.details ? `HLS: ${data.details}` : "Koneksi HLS terputus";
+        scheduleWebRetry(ch, reason, mySeq);
       });
     } else {
       vid.src = url;
       vid.play().catch(() => {});
     }
-
-    vid.onplaying = () => {
-      err.classList.add("hidden");
-      state.statuses[ch.id] = { state: "ok", reason: "WebView OK" };
-      saveState();
-      renderChannels();
-    };
-    vid.onerror = () => {
-      err.textContent = "Tidak bisa diputar di WebView — coba ExoPlayer.";
-      err.classList.remove("hidden");
-      state.statuses[ch.id] = { state: "fail", reason: "WebView error" };
-      saveState();
-      renderChannels();
-    };
   }
 
   function playChannel(ch, forceWeb) {
     if (!ch || !ch.url) return;
+    // Hentikan auto-scan agar pemutaran mendapat penuh bandwidth
+    document.dispatchEvent(new Event("tvnzm-playback-start"));
+
     state.currentChannel = ch;
     recordRecent(ch);
     if (state.onlyRecent) applyFilters();
-    else renderChannels();
+    else highlightPlayingCard();
 
     if (!forceWeb && state.mode === "native" && isNative()) {
       closeWebPlayer();
@@ -690,12 +1047,12 @@
       try {
         window.NativeTV.openPlayer(JSON.stringify(payload));
       } catch (_) {
-        openWebPlayer(ch);
+        openWebPlayer(ch, false);
       }
       return;
     }
 
-    openWebPlayer(ch);
+    openWebPlayer(ch, false);
   }
 
   function stepChannel(offset) {
@@ -714,9 +1071,13 @@
   window.__tvNzmNativeStatus = function (url, status, reason) {
     const ch = findChannelByUrl(url);
     if (!ch) return;
-    state.statuses[ch.id] = { state: status === "ok" ? "ok" : "fail", reason: reason || "" };
+    state.statuses[ch.id] = {
+      state: status === "ok" ? "ok" : "fail",
+      reason: reason || "",
+      checkedAt: Date.now()
+    };
     saveState();
-    renderChannels();
+    updateDotInDom(ch.id, state.statuses[ch.id]);
   };
 
   window.__tvNzmNativeStep = function (offset) {
@@ -856,7 +1217,7 @@
         if (idx >= 0) {
           state.slots[idx] = { id: editId, ...slotData };
           state.activeSlotId = editId;
-          removeSlotCache(editId);
+          await removeSlotCache(editId);
         }
       } else {
         const id = "slot_" + Date.now().toString(36);
@@ -871,7 +1232,7 @@
       await loadActiveSlot(true);
     });
 
-    $("slotList").addEventListener("click", (e) => {
+    $("slotList").addEventListener("click", async (e) => {
       const useBtn = e.target.closest("[data-slot-use]");
       const editBtn = e.target.closest("[data-slot-edit]");
       const delBtn = e.target.closest("[data-slot-del]");
@@ -908,7 +1269,7 @@
       } else if (delBtn) {
         const id = delBtn.getAttribute("data-slot-del");
         state.slots = state.slots.filter((x) => x.id !== id);
-        removeSlotCache(id);
+        await removeSlotCache(id);
         if (state.activeSlotId === id) {
           state.activeSlotId = state.slots.length ? state.slots[0].id : "";
         }
@@ -948,19 +1309,24 @@
       applyFilters();
     });
 
-    $("btnLoadMore").addEventListener("click", () => {
-      state.renderLimit += RENDER_STEP;
-      renderChannels();
-    });
+    $("btnLoadMore").addEventListener("click", () => showMoreChannels());
 
     $("channelGrid").addEventListener("click", (e) => {
       const favBtn = e.target.closest("[data-fav]");
       if (favBtn) {
         const id = favBtn.getAttribute("data-fav");
-        if (state.favorites[id]) delete state.favorites[id];
-        else state.favorites[id] = true;
+        const nowFav = !state.favorites[id];
+        if (nowFav) state.favorites[id] = true;
+        else delete state.favorites[id];
         saveState();
-        applyFilters();
+        if (state.onlyFav) {
+          applyFilters();
+        } else {
+          favBtn.classList.toggle("active", nowFav);
+          favBtn.setAttribute("aria-label", nowFav ? "Hapus favorit" : "Tambah favorit");
+          const use = favBtn.querySelector("use");
+          if (use) use.setAttribute("href", nowFav ? "#ico-star-fill" : "#ico-star");
+        }
         return;
       }
       const playBtn = e.target.closest("[data-play]");
@@ -970,8 +1336,23 @@
       }
     });
 
+    // Kontrol WebView Player + Retry/Reconnect
     $("btnWebPrev").addEventListener("click", () => stepChannel(-1));
     $("btnWebNext").addEventListener("click", () => stepChannel(1));
+    $("btnWebRetry").addEventListener("click", manualWebRetry);
+    $("btnWebErrRetry").addEventListener("click", manualWebRetry);
+    $("btnWebErrCancel").addEventListener("click", cancelWebRetry);
+    $("btnWebErrNext").addEventListener("click", () => stepChannel(1));
+    $("btnWebErrExo").addEventListener("click", () => {
+      if (state.currentChannel) playChannel(state.currentChannel, false);
+    });
+    $("btnWebAutoRetry").addEventListener("click", () => {
+      state.autoRetry = !state.autoRetry;
+      saveState();
+      syncAutoRetryUI();
+      toast(state.autoRetry ? "Auto-Retry Web aktif (maks. 3×)" : "Auto-Retry Web dimatikan");
+      if (!state.autoRetry && webRetryTimer) cancelWebRetry();
+    });
     $("btnWebClose").addEventListener("click", closeWebPlayer);
     $("btnWebFs").addEventListener("click", () => {
       setWebFullscreen(!$("playerContainer").classList.contains("is-fs"));
@@ -1018,11 +1399,14 @@
 
   window.TVNZM = {
     state,
+    RENDER_STEP,
     $,
     esc,
     setBtnLabel,
     setBtnIcon,
     syncClearButtons,
+    syncAutoScanUI,
+    syncAutoRetryUI,
     toast,
     saveState,
     loadState,
@@ -1030,10 +1414,13 @@
     isTv,
     nativeFetch,
     parseM3U,
+    parseM3UAsync,
     loadActiveSlot,
     renderCategories,
     applyFilters,
     renderChannels,
+    showMoreChannels,
+    updateDotInDom,
     playChannel,
     stepChannel,
     setStatus,
