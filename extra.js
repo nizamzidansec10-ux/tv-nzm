@@ -1,7 +1,7 @@
 (function () {
   const api = window.TVNZM;
   if (!api) return;
-  const { $, state, toast, saveState, applyFilters, renderChannels, setStatus, openModal, isNative, loadActiveSlot } = api;
+  const { $, state, setBtnLabel, toast, saveState, applyFilters, renderChannels, setStatus, openModal, isNative, loadActiveSlot } = api;
 
   // Scanner status saluran otomatis (via NativeTV.checkUrl)
   let checkSeq = 100000;
@@ -52,7 +52,7 @@
 
     scanning = true;
     stopRequested = false;
-    $("btnScan").textContent = "Scanning...";
+    setBtnLabel("btnScan", "Memindai...");
     $("btnStopScan").classList.remove("hidden");
 
     let done = 0;
@@ -83,7 +83,7 @@
     applyFilters();
 
     scanning = false;
-    $("btnScan").textContent = "Scan";
+    setBtnLabel("btnScan", "Scan");
     $("btnStopScan").classList.add("hidden");
     setStatus(stopRequested
       ? `Scan dihentikan (${done}/${target.length} · Aktif: ${okCount}).`
@@ -105,15 +105,16 @@
     }
   };
 
-  // Backup & Restore JSON
+  // Backup & Restore JSON (termasuk riwayat terakhir ditonton)
   function buildBackupPayload() {
     return JSON.stringify({
       app: "TV NZM",
-      version: 1,
+      version: 2,
       exportedAt: new Date().toISOString(),
       slots: state.slots,
       activeSlotId: state.activeSlotId,
       favorites: state.favorites,
+      recent: state.recent,
       mode: state.mode
     }, null, 2);
   }
@@ -133,6 +134,7 @@
     state.slots = data.slots;
     state.activeSlotId = data.activeSlotId || (data.slots[0] ? data.slots[0].id : "");
     state.favorites = data.favorites && typeof data.favorites === "object" ? data.favorites : {};
+    state.recent = Array.isArray(data.recent) ? data.recent.slice(0, 30) : [];
     if (data.mode === "native" || data.mode === "web") state.mode = data.mode;
     saveState();
     api.updateModeUI();
@@ -141,10 +143,71 @@
     toast("Backup JSON berhasil dipulihkan.");
   }
 
-  $("btnRefresh").addEventListener("click", () => {
-    loadActiveSlot(true);
-  });
+  // Navigasi spasial Remote D-Pad di grid saluran TV Box
+  function handleGridArrows(e) {
+    const k = e.key;
+    if (k !== "ArrowRight" && k !== "ArrowLeft" && k !== "ArrowDown" && k !== "ArrowUp") return;
+    if (document.querySelector(".modal:not(.hidden)")) return;
+    if (!$("playerContainer").classList.contains("hidden")) return;
 
+    const active = document.activeElement;
+    if (!active || !active.closest || !active.closest("#channelGrid")) return;
+
+    const btns = Array.from(document.querySelectorAll("#channelGrid .card-main"));
+    if (!btns.length) return;
+    const card = active.closest(".card");
+    const curBtn = card ? card.querySelector(".card-main") : active;
+    const idx = btns.indexOf(curBtn);
+    if (idx < 0) return;
+
+    if (k === "ArrowRight") {
+      if (idx + 1 < btns.length) {
+        e.preventDefault();
+        btns[idx + 1].focus();
+      }
+      return;
+    }
+    if (k === "ArrowLeft") {
+      if (idx - 1 >= 0) {
+        e.preventDefault();
+        btns[idx - 1].focus();
+      }
+      return;
+    }
+
+    const rows = [];
+    btns.forEach((b) => {
+      const top = Math.round(b.getBoundingClientRect().top);
+      let row = rows.find((r) => Math.abs(r.top - top) < 16);
+      if (!row) {
+        row = { top, items: [] };
+        rows.push(row);
+      }
+      row.items.push(b);
+    });
+    const rIdx = rows.findIndex((r) => r.items.includes(curBtn));
+    if (rIdx < 0) return;
+    const colIdx = rows[rIdx].items.indexOf(curBtn);
+
+    if (k === "ArrowDown") {
+      if (rIdx + 1 < rows.length) {
+        e.preventDefault();
+        const nextRow = rows[rIdx + 1].items;
+        nextRow[Math.min(colIdx, nextRow.length - 1)].focus();
+      } else if (!$("loadMoreWrap").classList.contains("hidden")) {
+        e.preventDefault();
+        $("btnLoadMore").focus();
+      }
+    } else if (k === "ArrowUp") {
+      if (rIdx - 1 >= 0) {
+        e.preventDefault();
+        const prevRow = rows[rIdx - 1].items;
+        prevRow[Math.min(colIdx, prevRow.length - 1)].focus();
+      }
+    }
+  }
+
+  $("btnRefresh").addEventListener("click", () => loadActiveSlot(true));
   $("btnScan").addEventListener("click", startScan);
   $("btnStopScan").addEventListener("click", () => {
     stopRequested = true;
@@ -155,6 +218,16 @@
     $("btnOnlineOnly").classList.toggle("active", state.onlyOnline);
     state.renderLimit = 120;
     applyFilters();
+  });
+
+  $("btnRecentOnly").addEventListener("click", () => {
+    state.onlyRecent = !state.onlyRecent;
+    $("btnRecentOnly").classList.toggle("active", state.onlyRecent);
+    state.renderLimit = 120;
+    applyFilters();
+    setStatus(state.onlyRecent
+      ? `Riwayat terakhir ditonton: ${state.recent.length} saluran.`
+      : `Menampilkan ${state.filtered.length} saluran.`);
   });
 
   $("btnYt").addEventListener("click", () => {
@@ -226,4 +299,6 @@
     }
     applyBackupText(text);
   });
+
+  document.addEventListener("keydown", handleGridArrows);
 })();
