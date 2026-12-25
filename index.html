@@ -60,6 +60,30 @@
       <symbol id="ico-star-fill" viewBox="0 0 24 24">
         <polygon points="12 2.5 14.95 8.5 21.5 9.45 16.75 14.08 17.87 20.6 12 17.52 6.13 20.6 7.25 14.08 2.5 9.45 9.05 8.5 12 2.5" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"></polygon>
       </symbol>
+      <symbol id="ico-bookmark" viewBox="0 0 24 24">
+        <path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"></path>
+      </symbol>
+      <symbol id="ico-bookmark-fill" viewBox="0 0 24 24">
+        <path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1Z" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"></path>
+      </symbol>
+      <symbol id="ico-epg" viewBox="0 0 24 24">
+        <rect x="3" y="4" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="2"></rect>
+        <line x1="3" y1="9" x2="21" y2="9" stroke="currentColor" stroke-width="2"></line>
+        <line x1="7" y1="13" x2="14" y2="13" stroke="currentColor" stroke-width="2" stroke-linecap="round"></line>
+        <line x1="7" y1="16.5" x2="17" y2="16.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"></line>
+      </symbol>
+      <symbol id="ico-cc" viewBox="0 0 24 24">
+        <rect x="2" y="5" width="20" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"></rect>
+        <path d="M10.5 10.2a2.4 2.4 0 1 0 0 3.6M17.2 10.2a2.4 2.4 0 1 0 0 3.6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"></path>
+      </symbol>
+      <symbol id="ico-aspect" viewBox="0 0 24 24">
+        <rect x="2" y="5" width="20" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="2"></rect>
+        <polyline points="6 11 6 9 8 9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></polyline>
+        <polyline points="18 13 18 15 16 15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></polyline>
+      </symbol>
+      <symbol id="ico-moon" viewBox="0 0 24 24">
+        <path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a6.8 6.8 0 0 0 10.5 10.5Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"></path>
+      </symbol>
       <symbol id="ico-check" viewBox="0 0 24 24">
         <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"></circle>
         <polyline points="8.5 12.2 11 14.8 15.8 9.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></polyline>
@@ -75,6 +99,9 @@
       </symbol>
       <symbol id="ico-arrow-up" viewBox="0 0 24 24">
         <polyline points="6 15 12 9 18 15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></polyline>
+      </symbol>
+      <symbol id="ico-arrow-down" viewBox="0 0 24 24">
+        <polyline points="6 9 12 15 18 9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></polyline>
       </symbol>
       <symbol id="ico-prev" viewBox="0 0 24 24">
         <polyline points="15 18 9 12 15 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></polyline>
@@ -129,7 +156,10 @@
         <svg class="ico ico-lg"><use href="#ico-play"></use></svg>
       </div>
       <div>
-        <h1>TV NZM</h1>
+        <div class="brand-title-row">
+          <h1>TV NZM</h1>
+          <span id="sleepBadge" class="sleep-badge hidden">00:00</span>
+        </div>
         <span id="deviceBadge" class="badge">Browser</span>
       </div>
     </div>
@@ -143,7 +173,13 @@
       <button id="btnScan" class="btn" type="button" title="Scan status saluran manual">
         <svg class="ico"><use href="#ico-scan"></use></svg><span>Scan</span>
       </button>
-      <button id="btnPlaylists" class="btn" type="button">
+      <button id="btnEpg" class="btn" type="button" title="Panduan jadwal EPG XMLTV">
+        <svg class="ico"><use href="#ico-epg"></use></svg><span>EPG</span>
+      </button>
+      <button id="btnBookmarks" class="btn" type="button" title="Bookmark akses cepat">
+        <svg class="ico"><use href="#ico-bookmark"></use></svg><span>Pin</span>
+      </button>
+      <button id="btnPlaylists" class="btn" type="button" title="Kelola hingga 30 slot playlist">
         <svg class="ico"><use href="#ico-list"></use></svg><span>Playlist</span>
       </button>
       <button id="btnBackup" class="btn" type="button">
@@ -156,17 +192,25 @@
   </header>
 
   <section class="toolbar">
-    <div id="slotBar" class="slot-bar"></div>
+    <div id="slotBar" class="slot-bar" aria-label="Slot playlist"></div>
+    <div id="bookmarkBar" class="bookmark-bar hidden" aria-label="Akses cepat bookmark"></div>
     <div class="filter-row">
       <div class="input-wrap input-has-lead">
         <svg class="ico lead-ico"><use href="#ico-search"></use></svg>
-        <input id="searchInput" class="input" type="text" placeholder="Cari saluran atau kategori..." autocomplete="off">
+        <input id="searchInput" class="input" type="text" placeholder="Cari saluran, kategori, atau acara..." autocomplete="off">
         <button type="button" class="clear-btn hidden" data-clear="searchInput" aria-label="Hapus pencarian">
           <svg class="ico ico-xs"><use href="#ico-close"></use></svg>
         </button>
       </div>
       <select id="categorySelect" class="select" aria-label="Kategori">
         <option value="">Semua Kategori</option>
+      </select>
+      <select id="sortSelect" class="select" aria-label="Urutkan saluran">
+        <option value="default">Urutan Bawaan</option>
+        <option value="az">Nama A–Z</option>
+        <option value="za">Nama Z–A</option>
+        <option value="online">Aktif Dulu</option>
+        <option value="fav">Favorit Dulu</option>
       </select>
       <div class="chip-row">
         <button id="btnFavOnly" class="chip" type="button">
@@ -183,6 +227,12 @@
     <div id="statusBar" class="status-bar">
       <span id="statusText">Siap. Tambahkan playlist M3U atau Xtream Codes untuk mulai.</span>
       <div class="status-actions">
+        <button id="btnClearRecent" class="btn-mini btn-danger hidden" type="button" title="Hapus seluruh riwayat tontonan">
+          <svg class="ico ico-xs"><use href="#ico-trash"></use></svg><span>Hapus Riwayat</span>
+        </button>
+        <button id="btnSleepTop" class="btn-mini toggle-mini" type="button" title="Atur pengatur waktu tidur">
+          <svg class="ico ico-xs"><use href="#ico-moon"></use></svg><span>Tidur</span>
+        </button>
         <button id="btnAutoScan" class="btn-mini toggle-mini" type="button" aria-pressed="false" title="Aktifkan/matikan scan otomatis hemat kuota">
           <svg class="ico ico-xs"><use href="#ico-bolt"></use></svg><span>Auto-Scan: Off</span>
         </button>
@@ -215,13 +265,28 @@
   <!-- WebView / Browser Player Fallback -->
   <div id="playerContainer" class="player-overlay hidden" aria-hidden="true">
     <div class="player-top">
-      <div id="playerTitle" class="player-title">Live TV</div>
+      <div class="player-head-info">
+        <div id="playerTitle" class="player-title">Live TV</div>
+        <div id="playerEpgLine" class="player-epg-line hidden"></div>
+      </div>
       <div class="player-actions">
         <button id="btnWebPrev" class="btn icon-btn" type="button" aria-label="Saluran sebelumnya" title="Sebelumnya">
           <svg class="ico"><use href="#ico-prev"></use></svg>
         </button>
         <button id="btnWebNext" class="btn icon-btn" type="button" aria-label="Saluran berikutnya" title="Berikutnya">
           <svg class="ico"><use href="#ico-next"></use></svg>
+        </button>
+        <button id="btnWebBookmark" class="btn icon-btn" type="button" aria-label="Simpan bookmark saluran ini" title="Pin/Bookmark saluran">
+          <svg class="ico"><use href="#ico-bookmark"></use></svg>
+        </button>
+        <button id="btnWebCc" class="btn" type="button" aria-expanded="false" title="Pilih trek subtitle">
+          <svg class="ico"><use href="#ico-cc"></use></svg><span>CC</span>
+        </button>
+        <button id="btnWebAspect" class="btn" type="button" title="Ubah rasio layar">
+          <svg class="ico"><use href="#ico-aspect"></use></svg><span>Fit</span>
+        </button>
+        <button id="btnWebSleep" class="btn" type="button" aria-expanded="false" title="Pengatur waktu tidur">
+          <svg class="ico"><use href="#ico-moon"></use></svg><span>Tidur</span>
         </button>
         <button id="btnWebRetry" class="btn icon-btn" type="button" aria-label="Sambung ulang stream" title="Sambung ulang">
           <svg class="ico"><use href="#ico-refresh"></use></svg>
@@ -240,32 +305,50 @@
         </button>
       </div>
     </div>
-    <video id="webVideo" controls playsinline autoplay></video>
-    <div id="webSpinner" class="web-spinner hidden" aria-hidden="true"></div>
-    <div id="webError" class="web-error hidden" role="status" aria-live="polite">
-      <div class="web-error-head">
-        <svg class="ico"><use href="#ico-alert"></use></svg>
-        <span id="webErrorText">Stream terputus.</span>
+
+    <div id="videoStage" class="video-stage">
+      <video id="webVideo" controls playsinline autoplay></video>
+      <div id="webSpinner" class="web-spinner hidden" aria-hidden="true"></div>
+      <div id="ccMenu" class="web-popover hidden" role="menu" aria-label="Menu Subtitle">
+        <div class="web-popover-title">Subtitle (CC)</div>
+        <div id="ccList" class="web-popover-list"></div>
       </div>
-      <div class="web-error-actions">
-        <button id="btnWebErrRetry" class="btn-mini btn-gold" type="button">Coba Lagi</button>
-        <button id="btnWebErrCancel" class="btn-mini hidden" type="button">Batal</button>
-        <button id="btnWebErrExo" class="btn-mini hidden" type="button">ExoPlayer</button>
-        <button id="btnWebErrNext" class="btn-mini" type="button">Berikutnya</button>
+      <div id="sleepMenu" class="web-popover hidden" role="menu" aria-label="Menu Sleep Timer">
+        <div class="web-popover-title">Pengatur Tidur</div>
+        <div id="sleepList" class="web-popover-list"></div>
+      </div>
+      <div id="webError" class="web-error hidden" role="status" aria-live="polite">
+        <div class="web-error-head">
+          <svg class="ico"><use href="#ico-alert"></use></svg>
+          <span id="webErrorText">Stream terputus.</span>
+        </div>
+        <div class="web-error-actions">
+          <button id="btnWebErrRetry" class="btn-mini btn-gold" type="button">Coba Lagi</button>
+          <button id="btnWebErrCancel" class="btn-mini hidden" type="button">Batal</button>
+          <button id="btnWebErrExo" class="btn-mini hidden" type="button">ExoPlayer</button>
+          <button id="btnWebErrNext" class="btn-mini" type="button">Berikutnya</button>
+        </div>
       </div>
     </div>
   </div>
 
-  <!-- Modal Kelola Slot Playlist (M3U & Xtream Codes) -->
+  <!-- Modal Kelola Slot Playlist (hingga 30 Slot: M3U & Xtream Codes) -->
   <div id="modalPlaylists" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="titlePlaylists">
     <div class="modal-card">
       <div class="modal-head">
-        <h2 id="titlePlaylists">Slot Playlist</h2>
+        <h2 id="titlePlaylists">Slot Playlist <span id="slotCountBadge" class="head-count">0/30</span></h2>
         <button class="btn icon-btn" data-close="modalPlaylists" type="button" aria-label="Tutup">
           <svg class="ico"><use href="#ico-close"></use></svg>
         </button>
       </div>
       <div class="modal-body">
+        <div class="input-wrap input-has-lead">
+          <svg class="ico lead-ico"><use href="#ico-search"></use></svg>
+          <input id="slotSearch" class="input" type="text" placeholder="Cari slot tersimpan..." autocomplete="off">
+          <button type="button" class="clear-btn hidden" data-clear="slotSearch" aria-label="Hapus pencarian slot">
+            <svg class="ico ico-xs"><use href="#ico-close"></use></svg>
+          </button>
+        </div>
         <div id="slotList" class="slot-list"></div>
         <hr class="sep">
         <h3>Tambah / Perbarui Slot</h3>
@@ -326,6 +409,16 @@
           </label>
         </div>
 
+        <label class="field">
+          <span>URL EPG XMLTV khusus slot ini (opsional, format .xml)</span>
+          <div class="input-wrap">
+            <input id="slotEpgUrl" class="input" type="url" placeholder="https://contoh.com/epg.xml">
+            <button type="button" class="clear-btn hidden" data-clear="slotEpgUrl" aria-label="Hapus URL EPG slot">
+              <svg class="ico ico-xs"><use href="#ico-close"></use></svg>
+            </button>
+          </div>
+        </label>
+
         <div class="field-grid">
           <label class="field">
             <span>User-Agent (opsional)</span>
@@ -355,11 +448,91 @@
     </div>
   </div>
 
+  <!-- Modal Bookmark Akses Cepat -->
+  <div id="modalBookmarks" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="titleBookmarks">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 id="titleBookmarks">Bookmark Akses Cepat <span id="bookmarkCountBadge" class="head-count">0/30</span></h2>
+        <button class="btn icon-btn" data-close="modalBookmarks" type="button" aria-label="Tutup">
+          <svg class="ico"><use href="#ico-close"></use></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="backup-actions">
+          <button id="btnPinCurrentChannel" class="btn btn-gold" type="button">
+            <svg class="ico"><use href="#ico-bookmark"></use></svg><span>Pin Saluran Terakhir</span>
+          </button>
+          <button id="btnPinCurrentFilter" class="btn" type="button">
+            <svg class="ico"><use href="#ico-plus"></use></svg><span>Pin Slot &amp; Kategori</span>
+          </button>
+          <button id="btnClearBookmarks" class="btn btn-danger" type="button">
+            <svg class="ico"><use href="#ico-trash"></use></svg><span>Hapus Semua</span>
+          </button>
+        </div>
+        <div id="bookmarkList" class="slot-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal EPG XMLTV -->
+  <div id="modalEpg" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="titleEpg">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 id="titleEpg">Panduan EPG (XMLTV)</h2>
+        <button class="btn icon-btn" data-close="modalEpg" type="button" aria-label="Tutup">
+          <svg class="ico"><use href="#ico-close"></use></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <label class="field">
+          <span>URL EPG Default Global (format .xml, opsional jika slot sudah punya EPG)</span>
+          <div class="input-wrap">
+            <input id="globalEpgUrl" class="input" type="url" placeholder="https://contoh.com/epg.xml">
+            <button type="button" class="clear-btn hidden" data-clear="globalEpgUrl" aria-label="Hapus URL EPG global">
+              <svg class="ico ico-xs"><use href="#ico-close"></use></svg>
+            </button>
+          </div>
+        </label>
+        <div class="backup-actions">
+          <button id="btnEpgSaveLoad" class="btn btn-gold" type="button">
+            <svg class="ico"><use href="#ico-epg"></use></svg><span>Simpan &amp; Muat EPG</span>
+          </button>
+          <button id="btnEpgRefresh" class="btn" type="button">
+            <svg class="ico"><use href="#ico-refresh"></use></svg><span>Refresh</span>
+          </button>
+          <button id="btnEpgClear" class="btn btn-danger" type="button">
+            <svg class="ico"><use href="#ico-trash"></use></svg><span>Hapus Cache</span>
+          </button>
+        </div>
+        <p id="epgStatusText" class="helper-text">Belum ada data EPG yang dimuat untuk slot aktif.</p>
+        <hr class="sep">
+        <h3>Jadwal Sedang Tayang / Berikutnya</h3>
+        <div id="epgGuideList" class="epg-guide-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Pengatur Tidur (Sleep Timer) -->
+  <div id="modalSleep" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="titleSleep">
+    <div class="modal-card modal-sm">
+      <div class="modal-head">
+        <h2 id="titleSleep">Pengatur Tidur</h2>
+        <button class="btn icon-btn" data-close="modalSleep" type="button" aria-label="Tutup">
+          <svg class="ico"><use href="#ico-close"></use></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <p id="sleepModalStatus" class="helper-text">Timer nonaktif. Menghentikan pemutar WebView secara otomatis saat waktu habis.</p>
+        <div id="sleepModalList" class="sleep-grid"></div>
+      </div>
+    </div>
+  </div>
+
   <!-- Modal Backup / Restore JSON -->
   <div id="modalBackup" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="titleBackup">
     <div class="modal-card">
       <div class="modal-head">
-        <h2 id="titleBackup">Backup &amp; Restore JSON</h2>
+        <h2 id="titleBackup">Backup &amp; Restore JSON (v4)</h2>
         <button class="btn icon-btn" data-close="modalBackup" type="button" aria-label="Tutup">
           <svg class="ico"><use href="#ico-close"></use></svg>
         </button>
@@ -377,6 +550,10 @@
             <input id="importFile" type="file" accept=".json,application/json">
           </label>
         </div>
+        <label class="check-row">
+          <input id="restoreMergeCheck" type="checkbox">
+          <span>Gabung (Merge) dengan slot &amp; bookmark yang ada (tidak menimpa semua)</span>
+        </label>
         <label class="field">
           <span>Data Konfigurasi JSON</span>
           <textarea id="backupTextarea" class="textarea" rows="8" placeholder="Tekan 'Unduh JSON' atau tempel isi backup JSON di sini..."></textarea>
