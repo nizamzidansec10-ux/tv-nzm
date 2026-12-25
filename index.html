@@ -7,52 +7,89 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <!-- Sprite Ikon SVG Monokrom Seragam -->
   <svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden">
     <defs>
       <symbol id="ico-play" viewBox="0 0 24 24">
-        <polygon points="6 4 20 12 6 20 6 4" fill="currentColor" stroke="none"></polygon>
+        <polygon points="7 4 20 12 7 20 7 4" fill="currentColor"></polygon>
       </symbol>
-      <symbol id="ico-yt" viewBox="0 0 24 24">
-        <rect x="2" y="5" width="20" height="14" rx="4" fill="none" stroke="currentColor" stroke-width="2"></rect>
-        <polygon points="10 9 16 12 10 15 10 9" fill="currentColor" stroke="none"></polygon>
+      <symbol id="ico-pause" viewBox="0 0 24 24">
+        <rect x="6" y="4" width="4.5" height="16" rx="1" fill="currentColor"></rect>
+        <rect x="13.5" y="4" width="4.5" height="16" rx="1" fill="currentColor"></rect>
+      </symbol>
+      <symbol id="ico-prev" viewBox="0 0 24 24">
+        <rect x="4.5" y="5" width="2.5" height="14" rx="1" fill="currentColor"></rect>
+        <polygon points="19 5 9 12 19 19 19 5" fill="currentColor"></polygon>
+      </symbol>
+      <symbol id="ico-next" viewBox="0 0 24 24">
+        <polygon points="5 5 15 12 5 19 5 5" fill="currentColor"></polygon>
+        <rect x="17" y="5" width="2.5" height="14" rx="1" fill="currentColor"></rect>
+      </symbol>
+      <symbol id="ico-lock" viewBox="0 0 24 24">
+        <rect x="5" y="11" width="14" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="2"></rect>
+        <path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path>
+      </symbol>
+      <symbol id="ico-unlock" viewBox="0 0 24 24">
+        <rect x="5" y="11" width="14" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="2"></rect>
+        <path d="M8 11V8a4 4 0 0 1 7.6-1.7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path>
+      </symbol>
+      <symbol id="ico-vol" viewBox="0 0 24 24">
+        <polygon points="4 9 8 9 13 5 13 19 8 15 4 15 4 9" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"></polygon>
+        <path d="M16.5 8.5a5 5 0 0 1 0 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path>
+        <path d="M19.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path>
+      </symbol>
+      <symbol id="ico-mute" viewBox="0 0 24 24">
+        <polygon points="4 9 8 9 13 5 13 19 8 15 4 15 4 9" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"></polygon>
+        <line x1="16.5" y1="9" x2="21.5" y2="15" stroke="currentColor" stroke-width="2" stroke-linecap="round"></line>
+        <line x1="21.5" y1="9" x2="16.5" y2="15" stroke="currentColor" stroke-width="2" stroke-linecap="round"></line>
+      </symbol>
+      <symbol id="ico-aspect" viewBox="0 0 24 24">
+        <polyline points="15 4 20 4 20 9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></polyline>
+        <polyline points="9 20 4 20 4 15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></polyline>
+        <line x1="20" y1="4" x2="13.5" y2="10.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"></line>
+        <line x1="4" y1="20" x2="10.5" y2="13.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"></line>
+      </symbol>
+      <symbol id="ico-gear" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"></circle>
+        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"></path>
+      </symbol>
+      <symbol id="ico-fs" viewBox="0 0 24 24">
+        <polyline points="4 9 4 4 9 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></polyline>
+        <polyline points="20 9 20 4 15 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></polyline>
+        <polyline points="4 15 4 20 9 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></polyline>
+        <polyline points="20 15 20 20 15 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></polyline>
+      </symbol>
+      <symbol id="ico-search" viewBox="0 0 24 24">
+        <circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"></circle>
+        <line x1="20" y1="20" x2="16.2" y2="16.2" stroke="currentColor" stroke-width="2" stroke-linecap="round"></line>
+      </symbol>
+      <symbol id="ico-pip" viewBox="0 0 24 24">
+        <rect x="3" y="5" width="18" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="2"></rect>
+        <rect x="11" y="11" width="7" height="5" rx="1" fill="currentColor"></rect>
+      </symbol>
+      <symbol id="ico-palette" viewBox="0 0 24 24">
+        <path d="M12 3a9 9 0 1 0 0 18h1.5a2.5 2.5 0 0 0 0-5H12a2 2 0 0 1 0-4h4.5A4.5 4.5 0 0 0 21 7.5C21 5 17 3 12 3Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"></path>
+        <circle cx="8" cy="10" r="1.3" fill="currentColor"></circle>
+        <circle cx="11" cy="7.2" r="1.3" fill="currentColor"></circle>
+        <circle cx="15.2" cy="7.5" r="1.3" fill="currentColor"></circle>
+        <circle cx="8" cy="14.5" r="1.3" fill="currentColor"></circle>
+      </symbol>
+      <symbol id="ico-folder" viewBox="0 0 24 24">
+        <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" fill="currentColor"></path>
       </symbol>
       <symbol id="ico-refresh" viewBox="0 0 24 24">
         <path d="M21 12a9 9 0 1 1-2.64-6.36" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path>
         <polyline points="21 3 21 9 15 9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></polyline>
       </symbol>
-      <symbol id="ico-scan" viewBox="0 0 24 24">
-        <polyline points="3 12 7 12 10 5 14 19 17 12 21 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></polyline>
-      </symbol>
-      <symbol id="ico-bolt" viewBox="0 0 24 24">
-        <polygon points="13 2 4 14 11 14 10 22 20 10 13 10 13 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"></polygon>
-      </symbol>
-      <symbol id="ico-repeat" viewBox="0 0 24 24">
-        <polyline points="17 2 21 6 17 10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></polyline>
-        <path d="M3 11v-1a4 4 0 0 1 4-4h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path>
-        <polyline points="7 22 3 18 7 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></polyline>
-        <path d="M21 13v1a4 4 0 0 1-4 4H3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path>
-      </symbol>
       <symbol id="ico-list" viewBox="0 0 24 24">
-        <line x1="8" y1="6" x2="21" y2="6" stroke="currentColor" stroke-width="2" stroke-linecap="round"></line>
-        <line x1="8" y1="12" x2="21" y2="12" stroke="currentColor" stroke-width="2" stroke-linecap="round"></line>
-        <line x1="8" y1="18" x2="21" y2="18" stroke="currentColor" stroke-width="2" stroke-linecap="round"></line>
-        <circle cx="4" cy="6" r="1.3" fill="currentColor"></circle>
-        <circle cx="4" cy="12" r="1.3" fill="currentColor"></circle>
-        <circle cx="4" cy="18" r="1.3" fill="currentColor"></circle>
+        <line x1="4" y1="7" x2="20" y2="7" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"></line>
+        <line x1="4" y1="12" x2="20" y2="12" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"></line>
+        <line x1="4" y1="17" x2="20" y2="17" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"></line>
       </symbol>
-      <symbol id="ico-backup" viewBox="0 0 24 24">
-        <path d="M12 3v12" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path>
-        <polyline points="7 10 12 15 17 10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></polyline>
-        <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path>
-      </symbol>
-      <symbol id="ico-tv" viewBox="0 0 24 24">
-        <rect x="2" y="6" width="20" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="2"></rect>
-        <line x1="8" y1="22" x2="16" y2="22" stroke="currentColor" stroke-width="2" stroke-linecap="round"></line>
-      </symbol>
-      <symbol id="ico-search" viewBox="0 0 24 24">
-        <circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"></circle>
-        <line x1="20" y1="20" x2="16.2" y2="16.2" stroke="currentColor" stroke-width="2" stroke-linecap="round"></line>
+      <symbol id="ico-grid" viewBox="0 0 24 24">
+        <rect x="4" y="4" width="6.5" height="6.5" rx="1.2" fill="none" stroke="currentColor" stroke-width="2"></rect>
+        <rect x="13.5" y="4" width="6.5" height="6.5" rx="1.2" fill="none" stroke="currentColor" stroke-width="2"></rect>
+        <rect x="4" y="13.5" width="6.5" height="6.5" rx="1.2" fill="none" stroke="currentColor" stroke-width="2"></rect>
+        <rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.2" fill="none" stroke="currentColor" stroke-width="2"></rect>
       </symbol>
       <symbol id="ico-star" viewBox="0 0 24 24">
         <polygon points="12 2.5 14.95 8.5 21.5 9.45 16.75 14.08 17.87 20.6 12 17.52 6.13 20.6 7.25 14.08 2.5 9.45 9.05 8.5 12 2.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"></polygon>
@@ -60,524 +97,177 @@
       <symbol id="ico-star-fill" viewBox="0 0 24 24">
         <polygon points="12 2.5 14.95 8.5 21.5 9.45 16.75 14.08 17.87 20.6 12 17.52 6.13 20.6 7.25 14.08 2.5 9.45 9.05 8.5 12 2.5" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"></polygon>
       </symbol>
-      <symbol id="ico-bookmark" viewBox="0 0 24 24">
-        <path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"></path>
-      </symbol>
-      <symbol id="ico-bookmark-fill" viewBox="0 0 24 24">
-        <path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1Z" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"></path>
-      </symbol>
-      <symbol id="ico-epg" viewBox="0 0 24 24">
-        <rect x="3" y="4" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="2"></rect>
-        <line x1="3" y1="9" x2="21" y2="9" stroke="currentColor" stroke-width="2"></line>
-        <line x1="7" y1="13" x2="14" y2="13" stroke="currentColor" stroke-width="2" stroke-linecap="round"></line>
-        <line x1="7" y1="16.5" x2="17" y2="16.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"></line>
-      </symbol>
-      <symbol id="ico-cc" viewBox="0 0 24 24">
-        <rect x="2" y="5" width="20" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"></rect>
-        <path d="M10.5 10.2a2.4 2.4 0 1 0 0 3.6M17.2 10.2a2.4 2.4 0 1 0 0 3.6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"></path>
-      </symbol>
-      <symbol id="ico-aspect" viewBox="0 0 24 24">
-        <rect x="2" y="5" width="20" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="2"></rect>
-        <polyline points="6 11 6 9 8 9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></polyline>
-        <polyline points="18 13 18 15 16 15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></polyline>
-      </symbol>
-      <symbol id="ico-moon" viewBox="0 0 24 24">
-        <path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a6.8 6.8 0 0 0 10.5 10.5Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"></path>
-      </symbol>
-      <symbol id="ico-check" viewBox="0 0 24 24">
-        <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"></circle>
-        <polyline points="8.5 12.2 11 14.8 15.8 9.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></polyline>
-      </symbol>
-      <symbol id="ico-clock" viewBox="0 0 24 24">
-        <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"></circle>
-        <polyline points="12 7 12 12 15.5 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></polyline>
-      </symbol>
-      <symbol id="ico-alert" viewBox="0 0 24 24">
-        <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"></circle>
-        <line x1="12" y1="8" x2="12" y2="13" stroke="currentColor" stroke-width="2" stroke-linecap="round"></line>
-        <circle cx="12" cy="16.5" r="1" fill="currentColor"></circle>
-      </symbol>
-      <symbol id="ico-arrow-up" viewBox="0 0 24 24">
-        <polyline points="6 15 12 9 18 15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></polyline>
-      </symbol>
-      <symbol id="ico-arrow-down" viewBox="0 0 24 24">
-        <polyline points="6 9 12 15 18 9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></polyline>
-      </symbol>
-      <symbol id="ico-prev" viewBox="0 0 24 24">
-        <polyline points="15 18 9 12 15 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></polyline>
-      </symbol>
-      <symbol id="ico-next" viewBox="0 0 24 24">
-        <polyline points="9 18 15 12 9 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></polyline>
-      </symbol>
-      <symbol id="ico-max" viewBox="0 0 24 24">
-        <polyline points="15 3 21 3 21 9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></polyline>
-        <polyline points="9 21 3 21 3 15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></polyline>
-        <line x1="21" y1="3" x2="14" y2="10" stroke="currentColor" stroke-width="2" stroke-linecap="round"></line>
-        <line x1="3" y1="21" x2="10" y2="14" stroke="currentColor" stroke-width="2" stroke-linecap="round"></line>
-      </symbol>
-      <symbol id="ico-min" viewBox="0 0 24 24">
-        <polyline points="4 14 10 14 10 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></polyline>
-        <polyline points="20 10 14 10 14 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></polyline>
-        <line x1="14" y1="10" x2="21" y2="3" stroke="currentColor" stroke-width="2" stroke-linecap="round"></line>
-        <line x1="3" y1="21" x2="10" y2="14" stroke="currentColor" stroke-width="2" stroke-linecap="round"></line>
-      </symbol>
       <symbol id="ico-close" viewBox="0 0 24 24">
         <line x1="6" y1="6" x2="18" y2="18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"></line>
         <line x1="18" y1="6" x2="6" y2="18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"></line>
       </symbol>
-      <symbol id="ico-edit" viewBox="0 0 24 24">
-        <path d="M12 20h9" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path>
-        <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"></path>
-      </symbol>
-      <symbol id="ico-trash" viewBox="0 0 24 24">
-        <polyline points="3 6 5 6 21 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"></polyline>
-        <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" fill="none" stroke="currentColor" stroke-width="2"></path>
-        <path d="M10 11v6M14 11v6" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path>
-      </symbol>
-      <symbol id="ico-plus" viewBox="0 0 24 24">
-        <line x1="12" y1="5" x2="12" y2="19" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"></line>
-        <line x1="5" y1="12" x2="19" y2="12" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"></line>
-      </symbol>
-      <symbol id="ico-copy" viewBox="0 0 24 24">
-        <rect x="9" y="9" width="12" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="2"></rect>
-        <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" fill="none" stroke="currentColor" stroke-width="2"></path>
-      </symbol>
-      <symbol id="ico-upload" viewBox="0 0 24 24">
-        <path d="M12 16V4" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path>
-        <polyline points="7 9 12 4 17 9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></polyline>
-        <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path>
-      </symbol>
     </defs>
   </svg>
 
-  <header class="topbar">
-    <div class="brand">
-      <div class="brand-badge">
-        <svg class="ico ico-lg"><use href="#ico-play"></use></svg>
-      </div>
-      <div>
-        <div class="brand-title-row">
-          <h1>TV NZM</h1>
-          <span id="sleepBadge" class="sleep-badge hidden">00:00</span>
+  <!-- Pemutar Video Atas (Inline) -->
+  <section id="playerWrap" class="player-wrap">
+    <div id="playerStage" class="player-stage">
+      <video id="videoEl" playsinline autoplay class="ratio-fit"></video>
+
+      <div id="nowPlayingPill" class="now-pill hidden">Tayang: -</div>
+      <div id="playerSpinner" class="spinner hidden" aria-hidden="true"></div>
+
+      <div id="playerError" class="player-error hidden" role="status" aria-live="polite">
+        <span id="playerErrorText">Stream gagal diputar.</span>
+        <div class="player-error-actions">
+          <button id="btnErrRetry" class="pill-btn pill-accent" type="button">Coba Lagi</button>
+          <button id="btnErrNext" class="pill-btn" type="button">Berikutnya</button>
         </div>
-        <span id="deviceBadge" class="badge">Browser</span>
+      </div>
+
+      <button id="unlockBtn" class="unlock-btn hidden" type="button" aria-label="Buka kunci layar">
+        <svg class="ico"><use href="#ico-lock"></use></svg>
+        <span>Buka Kunci</span>
+      </button>
+
+      <div id="playerControls" class="player-controls">
+        <button id="btnLock" class="p-btn" type="button" title="Kunci kontrol" aria-label="Kunci kontrol">
+          <svg class="ico"><use href="#ico-lock"></use></svg>
+        </button>
+        <button id="btnMute" class="p-btn" type="button" title="Suara" aria-label="Suara">
+          <svg class="ico"><use href="#ico-vol"></use></svg>
+        </button>
+        <button id="btnPrev" class="p-btn" type="button" title="Sebelumnya" aria-label="Saluran sebelumnya">
+          <svg class="ico"><use href="#ico-prev"></use></svg>
+        </button>
+        <button id="btnPlayPause" class="p-btn p-btn-main" type="button" title="Putar / Jeda" aria-label="Putar atau jeda">
+          <svg class="ico ico-lg"><use href="#ico-play"></use></svg>
+        </button>
+        <button id="btnNext" class="p-btn" type="button" title="Berikutnya" aria-label="Saluran berikutnya">
+          <svg class="ico"><use href="#ico-next"></use></svg>
+        </button>
+        <button id="btnAspect" class="p-btn" type="button" title="Rasio layar" aria-label="Rasio layar">
+          <svg class="ico"><use href="#ico-aspect"></use></svg>
+        </button>
+        <button id="btnPlayerSettings" class="p-btn" type="button" title="Pengaturan pemutar" aria-label="Pengaturan pemutar" aria-expanded="false">
+          <svg class="ico"><use href="#ico-gear"></use></svg>
+        </button>
+        <button id="btnFullscreen" class="p-btn" type="button" title="Layar penuh" aria-label="Layar penuh">
+          <svg class="ico"><use href="#ico-fs"></use></svg>
+        </button>
+      </div>
+
+      <div id="settingsMenu" class="settings-menu hidden" role="menu" aria-label="Pengaturan Pemutar">
+        <div class="settings-head">Pengaturan Pemutar</div>
+        <div id="settingsBody" class="settings-body"></div>
       </div>
     </div>
-    <div class="top-actions">
-      <button id="btnYt" class="btn btn-yt" type="button" title="Buka YouTube tanpa iklan">
-        <svg class="ico"><use href="#ico-yt"></use></svg><span>YT</span>
+  </section>
+
+  <!-- Header Ringkas (Tanpa YT) -->
+  <header id="headerBar" class="header-bar">
+    <div class="brand">
+      <div class="brand-logo" aria-hidden="true">
+        <svg class="ico ico-sm"><use href="#ico-play"></use></svg>
+        <span>NZM</span>
+      </div>
+      <h1>TV NZM</h1>
+    </div>
+    <div class="header-actions">
+      <button id="btnMode" class="h-btn" type="button" title="Ganti pemutar Web / ExoPlayer">WEB</button>
+      <button id="btnScan" class="h-btn icon-only" type="button" title="Cek saluran aktif" aria-label="Scan saluran aktif">
+        <svg class="ico"><use href="#ico-search"></use></svg>
       </button>
-      <button id="btnRefresh" class="btn" type="button" title="Muat ulang playlist">
-        <svg class="ico"><use href="#ico-refresh"></use></svg><span>Muat</span>
+      <button id="btnPip" class="h-btn icon-only" type="button" title="Picture in Picture" aria-label="Picture in Picture">
+        <svg class="ico"><use href="#ico-pip"></use></svg>
       </button>
-      <button id="btnScan" class="btn" type="button" title="Scan status saluran manual">
-        <svg class="ico"><use href="#ico-scan"></use></svg><span>Scan</span>
-      </button>
-      <button id="btnEpg" class="btn" type="button" title="Panduan jadwal EPG XMLTV">
-        <svg class="ico"><use href="#ico-epg"></use></svg><span>EPG</span>
-      </button>
-      <button id="btnBookmarks" class="btn" type="button" title="Bookmark akses cepat">
-        <svg class="ico"><use href="#ico-bookmark"></use></svg><span>Pin</span>
-      </button>
-      <button id="btnPlaylists" class="btn" type="button" title="Kelola hingga 30 slot playlist">
-        <svg class="ico"><use href="#ico-list"></use></svg><span>Playlist</span>
-      </button>
-      <button id="btnBackup" class="btn" type="button">
-        <svg class="ico"><use href="#ico-backup"></use></svg><span>Backup</span>
-      </button>
-      <button id="btnMode" class="btn btn-gold" type="button">
-        <svg class="ico"><use href="#ico-tv"></use></svg><span>ExoPlayer</span>
+      <button id="btnTheme" class="h-btn icon-only" type="button" title="Ganti warna tema" aria-label="Ganti warna tema">
+        <svg class="ico"><use href="#ico-palette"></use></svg>
       </button>
     </div>
   </header>
 
-  <section class="toolbar">
-    <div id="slotBar" class="slot-bar" aria-label="Slot playlist"></div>
-    <div id="bookmarkBar" class="bookmark-bar hidden" aria-label="Akses cepat bookmark"></div>
-    <div class="filter-row">
-      <div class="input-wrap input-has-lead">
-        <svg class="ico lead-ico"><use href="#ico-search"></use></svg>
-        <input id="searchInput" class="input" type="text" placeholder="Cari saluran, kategori, atau acara..." autocomplete="off">
-        <button type="button" class="clear-btn hidden" data-clear="searchInput" aria-label="Hapus pencarian">
+  <!-- Bar Status / Ticker -->
+  <div id="tickerBar" class="ticker-bar" aria-live="polite">
+    <span id="tickerText">Tempel URL playlist M3U / M3U8, pilih file lokal, atau tekan XC untuk Xtream Codes.</span>
+  </div>
+
+  <!-- Bar URL Playlist & Muat -->
+  <section class="controls-section">
+    <div class="url-row">
+      <div class="input-wrap">
+        <input id="urlInput" class="input" type="url" placeholder="https://contoh.com/playlist.m3u" autocomplete="off">
+        <button id="btnClearUrl" class="clear-btn hidden" type="button" aria-label="Hapus URL">
           <svg class="ico ico-xs"><use href="#ico-close"></use></svg>
         </button>
       </div>
-      <select id="categorySelect" class="select" aria-label="Kategori">
-        <option value="">Semua Kategori</option>
-      </select>
-      <select id="sortSelect" class="select" aria-label="Urutkan saluran">
-        <option value="default">Urutan Bawaan</option>
-        <option value="az">Nama A–Z</option>
-        <option value="za">Nama Z–A</option>
-        <option value="online">Aktif Dulu</option>
-        <option value="fav">Favorit Dulu</option>
-      </select>
-      <div class="chip-row">
-        <button id="btnFavOnly" class="chip" type="button">
-          <svg class="ico ico-sm"><use href="#ico-star"></use></svg><span>Favorit</span>
-        </button>
-        <button id="btnOnlineOnly" class="chip" type="button">
-          <svg class="ico ico-sm"><use href="#ico-check"></use></svg><span>Aktif</span>
-        </button>
-        <button id="btnRecentOnly" class="chip" type="button">
-          <svg class="ico ico-sm"><use href="#ico-clock"></use></svg><span>Terakhir</span>
-        </button>
-      </div>
+      <button id="btnOpenFile" class="sq-btn file-trigger" type="button" title="Buka file playlist lokal (.m3u / .m3u8)" aria-label="Buka file lokal">
+        <svg class="ico ico-accent"><use href="#ico-folder"></use></svg>
+      </button>
+      <input id="fileInput" type="file" accept=".m3u,.m3u8,.txt,audio/x-mpegurl,application/vnd.apple.mpegurl" hidden>
+      <button id="btnXtream" class="sq-btn txt-btn" type="button" title="Login Xtream Codes">XC</button>
+      <button id="btnRefresh" class="sq-btn" type="button" title="Muat ulang playlist" aria-label="Muat ulang">
+        <svg class="ico"><use href="#ico-refresh"></use></svg>
+      </button>
+      <button id="btnLoad" class="btn-accent" type="button">Muat</button>
     </div>
-    <div id="statusBar" class="status-bar">
-      <span id="statusText">Siap. Tambahkan playlist M3U atau Xtream Codes untuk mulai.</span>
-      <div class="status-actions">
-        <button id="btnClearRecent" class="btn-mini btn-danger hidden" type="button" title="Hapus seluruh riwayat tontonan">
-          <svg class="ico ico-xs"><use href="#ico-trash"></use></svg><span>Hapus Riwayat</span>
-        </button>
-        <button id="btnSleepTop" class="btn-mini toggle-mini" type="button" title="Atur pengatur waktu tidur">
-          <svg class="ico ico-xs"><use href="#ico-moon"></use></svg><span>Tidur</span>
-        </button>
-        <button id="btnAutoScan" class="btn-mini toggle-mini" type="button" aria-pressed="false" title="Aktifkan/matikan scan otomatis hemat kuota">
-          <svg class="ico ico-xs"><use href="#ico-bolt"></use></svg><span>Auto-Scan: Off</span>
-        </button>
-        <button id="btnStopScan" class="btn-mini btn-danger hidden" type="button">
-          <svg class="ico ico-xs"><use href="#ico-close"></use></svg><span>Stop</span>
+
+    <div class="filter-row">
+      <select id="filterSelect" class="select" aria-label="Filter saluran">
+        <option value="all">Semua Saluran (0)</option>
+      </select>
+      <button id="btnViewMode" class="sq-btn" type="button" title="Ganti tampilan List / Grid" aria-label="Ganti tampilan">
+        <svg class="ico"><use href="#ico-list"></use></svg>
+      </button>
+      <div class="input-wrap">
+        <input id="searchInput" class="input" type="text" placeholder="Cari saluran..." autocomplete="off">
+        <button id="btnClearSearch" class="clear-btn hidden" type="button" aria-label="Hapus pencarian">
+          <svg class="ico ico-xs"><use href="#ico-close"></use></svg>
         </button>
       </div>
     </div>
   </section>
 
-  <main class="main">
-    <div id="channelGrid" class="channel-grid"></div>
+  <!-- Daftar Saluran Unlimited (Progressive Render) -->
+  <main class="main-area">
+    <div id="channelContainer" class="channel-list list-view"></div>
     <div id="loadSentinel" class="load-sentinel" aria-hidden="true"></div>
     <div id="loadMoreWrap" class="load-more-wrap hidden">
       <span id="loadProgress" class="load-progress"></span>
-      <button id="btnLoadMore" class="btn btn-gold" type="button">Muat Lebih Banyak</button>
+      <button id="btnLoadMore" class="sq-btn wide-btn" type="button">Muat Lebih Banyak</button>
     </div>
     <div id="emptyState" class="empty-state hidden">
-      <p id="emptyText">Belum ada saluran yang tampil.</p>
-      <button id="btnEmptyAdd" class="btn btn-gold" type="button">
-        <svg class="ico"><use href="#ico-plus"></use></svg><span>Tambah Playlist</span>
-      </button>
+      <p id="emptyText">Belum ada saluran. Tempel link playlist lalu tekan Muat.</p>
     </div>
   </main>
 
-  <button id="btnScrollTop" class="scroll-top-btn hidden" type="button" aria-label="Kembali ke atas" title="Kembali ke atas">
-    <svg class="ico ico-lg"><use href="#ico-arrow-up"></use></svg>
-  </button>
-
-  <!-- WebView / Browser Player Fallback -->
-  <div id="playerContainer" class="player-overlay hidden" aria-hidden="true">
-    <div class="player-top">
-      <div class="player-head-info">
-        <div id="playerTitle" class="player-title">Live TV</div>
-        <div id="playerEpgLine" class="player-epg-line hidden"></div>
-      </div>
-      <div class="player-actions">
-        <button id="btnWebPrev" class="btn icon-btn" type="button" aria-label="Saluran sebelumnya" title="Sebelumnya">
-          <svg class="ico"><use href="#ico-prev"></use></svg>
-        </button>
-        <button id="btnWebNext" class="btn icon-btn" type="button" aria-label="Saluran berikutnya" title="Berikutnya">
-          <svg class="ico"><use href="#ico-next"></use></svg>
-        </button>
-        <button id="btnWebBookmark" class="btn icon-btn" type="button" aria-label="Simpan bookmark saluran ini" title="Pin/Bookmark saluran">
-          <svg class="ico"><use href="#ico-bookmark"></use></svg>
-        </button>
-        <button id="btnWebCc" class="btn" type="button" aria-expanded="false" title="Pilih trek subtitle">
-          <svg class="ico"><use href="#ico-cc"></use></svg><span>CC</span>
-        </button>
-        <button id="btnWebAspect" class="btn" type="button" title="Ubah rasio layar">
-          <svg class="ico"><use href="#ico-aspect"></use></svg><span>Fit</span>
-        </button>
-        <button id="btnWebSleep" class="btn" type="button" aria-expanded="false" title="Pengatur waktu tidur">
-          <svg class="ico"><use href="#ico-moon"></use></svg><span>Tidur</span>
-        </button>
-        <button id="btnWebRetry" class="btn icon-btn" type="button" aria-label="Sambung ulang stream" title="Sambung ulang">
-          <svg class="ico"><use href="#ico-refresh"></use></svg>
-        </button>
-        <button id="btnWebAutoRetry" class="btn toggle-mini active" type="button" aria-pressed="true" title="Aktifkan/matikan sambung ulang otomatis">
-          <svg class="ico"><use href="#ico-repeat"></use></svg><span>Auto-Retry</span>
-        </button>
-        <button id="btnWebFs" class="btn" type="button">
-          <svg class="ico"><use href="#ico-max"></use></svg><span>Penuh</span>
-        </button>
-        <button id="btnSwitchNative" class="btn btn-gold hidden" type="button">
-          <svg class="ico"><use href="#ico-tv"></use></svg><span>Exo</span>
-        </button>
-        <button id="btnWebClose" class="btn icon-btn" type="button" aria-label="Tutup pemutar" title="Tutup">
-          <svg class="ico"><use href="#ico-close"></use></svg>
-        </button>
-      </div>
-    </div>
-
-    <div id="videoStage" class="video-stage">
-      <video id="webVideo" controls playsinline autoplay></video>
-      <div id="webSpinner" class="web-spinner hidden" aria-hidden="true"></div>
-      <div id="ccMenu" class="web-popover hidden" role="menu" aria-label="Menu Subtitle">
-        <div class="web-popover-title">Subtitle (CC)</div>
-        <div id="ccList" class="web-popover-list"></div>
-      </div>
-      <div id="sleepMenu" class="web-popover hidden" role="menu" aria-label="Menu Sleep Timer">
-        <div class="web-popover-title">Pengatur Tidur</div>
-        <div id="sleepList" class="web-popover-list"></div>
-      </div>
-      <div id="webError" class="web-error hidden" role="status" aria-live="polite">
-        <div class="web-error-head">
-          <svg class="ico"><use href="#ico-alert"></use></svg>
-          <span id="webErrorText">Stream terputus.</span>
-        </div>
-        <div class="web-error-actions">
-          <button id="btnWebErrRetry" class="btn-mini btn-gold" type="button">Coba Lagi</button>
-          <button id="btnWebErrCancel" class="btn-mini hidden" type="button">Batal</button>
-          <button id="btnWebErrExo" class="btn-mini hidden" type="button">ExoPlayer</button>
-          <button id="btnWebErrNext" class="btn-mini" type="button">Berikutnya</button>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- Modal Kelola Slot Playlist (hingga 30 Slot: M3U & Xtream Codes) -->
-  <div id="modalPlaylists" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="titlePlaylists">
+  <!-- Modal Xtream Codes -->
+  <div id="modalXtream" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="titleXtream">
     <div class="modal-card">
       <div class="modal-head">
-        <h2 id="titlePlaylists">Slot Playlist <span id="slotCountBadge" class="head-count">0/30</span></h2>
-        <button class="btn icon-btn" data-close="modalPlaylists" type="button" aria-label="Tutup">
-          <svg class="ico"><use href="#ico-close"></use></svg>
-        </button>
-      </div>
-      <div class="modal-body">
-        <div class="input-wrap input-has-lead">
-          <svg class="ico lead-ico"><use href="#ico-search"></use></svg>
-          <input id="slotSearch" class="input" type="text" placeholder="Cari slot tersimpan..." autocomplete="off">
-          <button type="button" class="clear-btn hidden" data-clear="slotSearch" aria-label="Hapus pencarian slot">
-            <svg class="ico ico-xs"><use href="#ico-close"></use></svg>
-          </button>
-        </div>
-        <div id="slotList" class="slot-list"></div>
-        <hr class="sep">
-        <h3>Tambah / Perbarui Slot</h3>
-        <input id="slotEditId" type="hidden">
-
-        <div class="modal-tabs" role="tablist">
-          <button id="tabM3u" class="tab-btn active" type="button" role="tab" aria-selected="true">M3U / Teks</button>
-          <button id="tabXtream" class="tab-btn" type="button" role="tab" aria-selected="false">Xtream Codes</button>
-        </div>
-
-        <label class="field">
-          <span>Nama Slot</span>
-          <input id="slotName" class="input" type="text" placeholder="Mis. TV Lokal / Sports">
-        </label>
-
-        <div id="paneM3u" class="tab-pane">
-          <label class="field">
-            <span>URL M3U / M3U8</span>
-            <div class="input-wrap">
-              <input id="slotUrl" class="input" type="url" placeholder="https://contoh.com/playlist.m3u">
-              <button type="button" class="clear-btn hidden" data-clear="slotUrl" aria-label="Hapus URL">
-                <svg class="ico ico-xs"><use href="#ico-close"></use></svg>
-              </button>
-            </div>
-          </label>
-          <label class="field">
-            <span>Atau tempel isi #EXTM3U langsung (opsional)</span>
-            <textarea id="slotRaw" class="textarea" rows="4" placeholder="#EXTM3U&#10;#EXTINF:-1,Nama Saluran&#10;https://..."></textarea>
-          </label>
-        </div>
-
-        <div id="paneXtream" class="tab-pane hidden">
-          <label class="field">
-            <span>Server / Host</span>
-            <div class="input-wrap">
-              <input id="xtHost" class="input" type="url" placeholder="http://server.contoh:8080">
-              <button type="button" class="clear-btn hidden" data-clear="xtHost" aria-label="Hapus host">
-                <svg class="ico ico-xs"><use href="#ico-close"></use></svg>
-              </button>
-            </div>
-          </label>
-          <div class="field-grid">
-            <label class="field">
-              <span>Username</span>
-              <input id="xtUser" class="input" type="text" placeholder="username" autocomplete="off">
-            </label>
-            <label class="field">
-              <span>Password</span>
-              <input id="xtPass" class="input" type="password" placeholder="password" autocomplete="off">
-            </label>
-          </div>
-          <label class="field">
-            <span>Format Output Stream</span>
-            <select id="xtFormat" class="select">
-              <option value="m3u8">HLS (.m3u8) — direkomendasikan</option>
-              <option value="ts">MPEG-TS (.ts)</option>
-            </select>
-          </label>
-        </div>
-
-        <label class="field">
-          <span>URL EPG XMLTV khusus slot ini (opsional, format .xml)</span>
-          <div class="input-wrap">
-            <input id="slotEpgUrl" class="input" type="url" placeholder="https://contoh.com/epg.xml">
-            <button type="button" class="clear-btn hidden" data-clear="slotEpgUrl" aria-label="Hapus URL EPG slot">
-              <svg class="ico ico-xs"><use href="#ico-close"></use></svg>
-            </button>
-          </div>
-        </label>
-
-        <div class="field-grid">
-          <label class="field">
-            <span>User-Agent (opsional)</span>
-            <div class="input-wrap">
-              <input id="slotUa" class="input" type="text" placeholder="OTT Navigator/1.6.7.4">
-              <button type="button" class="clear-btn hidden" data-clear="slotUa" aria-label="Hapus User-Agent">
-                <svg class="ico ico-xs"><use href="#ico-close"></use></svg>
-              </button>
-            </div>
-          </label>
-          <label class="field">
-            <span>Referer (opsional)</span>
-            <div class="input-wrap">
-              <input id="slotRef" class="input" type="text" placeholder="https://...">
-              <button type="button" class="clear-btn hidden" data-clear="slotRef" aria-label="Hapus Referer">
-                <svg class="ico ico-xs"><use href="#ico-close"></use></svg>
-              </button>
-            </div>
-          </label>
-        </div>
-
-        <div class="modal-foot">
-          <button id="btnSlotReset" class="btn" type="button">Reset Form</button>
-          <button id="btnSlotSave" class="btn btn-gold" type="button">Simpan &amp; Muat</button>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- Modal Bookmark Akses Cepat -->
-  <div id="modalBookmarks" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="titleBookmarks">
-    <div class="modal-card">
-      <div class="modal-head">
-        <h2 id="titleBookmarks">Bookmark Akses Cepat <span id="bookmarkCountBadge" class="head-count">0/30</span></h2>
-        <button class="btn icon-btn" data-close="modalBookmarks" type="button" aria-label="Tutup">
-          <svg class="ico"><use href="#ico-close"></use></svg>
-        </button>
-      </div>
-      <div class="modal-body">
-        <div class="backup-actions">
-          <button id="btnPinCurrentChannel" class="btn btn-gold" type="button">
-            <svg class="ico"><use href="#ico-bookmark"></use></svg><span>Pin Saluran Terakhir</span>
-          </button>
-          <button id="btnPinCurrentFilter" class="btn" type="button">
-            <svg class="ico"><use href="#ico-plus"></use></svg><span>Pin Slot &amp; Kategori</span>
-          </button>
-          <button id="btnClearBookmarks" class="btn btn-danger" type="button">
-            <svg class="ico"><use href="#ico-trash"></use></svg><span>Hapus Semua</span>
-          </button>
-        </div>
-        <div id="bookmarkList" class="slot-list"></div>
-      </div>
-    </div>
-  </div>
-
-  <!-- Modal EPG XMLTV -->
-  <div id="modalEpg" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="titleEpg">
-    <div class="modal-card">
-      <div class="modal-head">
-        <h2 id="titleEpg">Panduan EPG (XMLTV)</h2>
-        <button class="btn icon-btn" data-close="modalEpg" type="button" aria-label="Tutup">
+        <h2 id="titleXtream">Xtream Codes</h2>
+        <button id="btnXtClose" class="sq-btn" type="button" aria-label="Tutup">
           <svg class="ico"><use href="#ico-close"></use></svg>
         </button>
       </div>
       <div class="modal-body">
         <label class="field">
-          <span>URL EPG Default Global (format .xml, opsional jika slot sudah punya EPG)</span>
-          <div class="input-wrap">
-            <input id="globalEpgUrl" class="input" type="url" placeholder="https://contoh.com/epg.xml">
-            <button type="button" class="clear-btn hidden" data-clear="globalEpgUrl" aria-label="Hapus URL EPG global">
-              <svg class="ico ico-xs"><use href="#ico-close"></use></svg>
-            </button>
-          </div>
-        </label>
-        <div class="backup-actions">
-          <button id="btnEpgSaveLoad" class="btn btn-gold" type="button">
-            <svg class="ico"><use href="#ico-epg"></use></svg><span>Simpan &amp; Muat EPG</span>
-          </button>
-          <button id="btnEpgRefresh" class="btn" type="button">
-            <svg class="ico"><use href="#ico-refresh"></use></svg><span>Refresh</span>
-          </button>
-          <button id="btnEpgClear" class="btn btn-danger" type="button">
-            <svg class="ico"><use href="#ico-trash"></use></svg><span>Hapus Cache</span>
-          </button>
-        </div>
-        <p id="epgStatusText" class="helper-text">Belum ada data EPG yang dimuat untuk slot aktif.</p>
-        <hr class="sep">
-        <h3>Jadwal Sedang Tayang / Berikutnya</h3>
-        <div id="epgGuideList" class="epg-guide-list"></div>
-      </div>
-    </div>
-  </div>
-
-  <!-- Modal Pengatur Tidur (Sleep Timer) -->
-  <div id="modalSleep" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="titleSleep">
-    <div class="modal-card modal-sm">
-      <div class="modal-head">
-        <h2 id="titleSleep">Pengatur Tidur</h2>
-        <button class="btn icon-btn" data-close="modalSleep" type="button" aria-label="Tutup">
-          <svg class="ico"><use href="#ico-close"></use></svg>
-        </button>
-      </div>
-      <div class="modal-body">
-        <p id="sleepModalStatus" class="helper-text">Timer nonaktif. Menghentikan pemutar WebView secara otomatis saat waktu habis.</p>
-        <div id="sleepModalList" class="sleep-grid"></div>
-      </div>
-    </div>
-  </div>
-
-  <!-- Modal Backup / Restore JSON -->
-  <div id="modalBackup" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="titleBackup">
-    <div class="modal-card">
-      <div class="modal-head">
-        <h2 id="titleBackup">Backup &amp; Restore JSON (v4)</h2>
-        <button class="btn icon-btn" data-close="modalBackup" type="button" aria-label="Tutup">
-          <svg class="ico"><use href="#ico-close"></use></svg>
-        </button>
-      </div>
-      <div class="modal-body">
-        <div class="backup-actions">
-          <button id="btnExportJson" class="btn btn-gold" type="button">
-            <svg class="ico"><use href="#ico-backup"></use></svg><span>Unduh JSON</span>
-          </button>
-          <button id="btnCopyJson" class="btn" type="button">
-            <svg class="ico"><use href="#ico-copy"></use></svg><span>Salin</span>
-          </button>
-          <label class="btn file-btn">
-            <svg class="ico"><use href="#ico-upload"></use></svg><span>Pilih File</span>
-            <input id="importFile" type="file" accept=".json,application/json">
-          </label>
-        </div>
-        <label class="check-row">
-          <input id="restoreMergeCheck" type="checkbox">
-          <span>Gabung (Merge) dengan slot &amp; bookmark yang ada (tidak menimpa semua)</span>
+          <span>Server / Host</span>
+          <input id="xtHost" class="input" type="url" placeholder="http://server.contoh:8080">
         </label>
         <label class="field">
-          <span>Data Konfigurasi JSON</span>
-          <textarea id="backupTextarea" class="textarea" rows="8" placeholder="Tekan 'Unduh JSON' atau tempel isi backup JSON di sini..."></textarea>
+          <span>Username</span>
+          <input id="xtUser" class="input" type="text" placeholder="username" autocomplete="off">
+        </label>
+        <label class="field">
+          <span>Password</span>
+          <input id="xtPass" class="input" type="password" placeholder="password" autocomplete="off">
+        </label>
+        <label class="field">
+          <span>Format Output</span>
+          <select id="xtFormat" class="select">
+            <option value="m3u8">HLS (.m3u8)</option>
+            <option value="ts">MPEG-TS (.ts)</option>
+          </select>
         </label>
         <div class="modal-foot">
-          <button id="btnImportJson" class="btn btn-gold" type="button">Restore dari Teks JSON</button>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- Modal Info YouTube App Belum Terpasang -->
-  <div id="modalYt" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="titleYt">
-    <div class="modal-card modal-sm">
-      <div class="modal-head">
-        <h2 id="titleYt">Aplikasi YouTube Alternatif</h2>
-        <button class="btn icon-btn" data-close="modalYt" type="button" aria-label="Tutup">
-          <svg class="ico"><use href="#ico-close"></use></svg>
-        </button>
-      </div>
-      <div class="modal-body">
-        <p id="ytMessage"></p>
-        <div class="modal-foot">
-          <button class="btn btn-gold" data-close="modalYt" type="button">Tutup</button>
+          <button id="btnXtCancel" class="sq-btn wide-btn" type="button">Batal</button>
+          <button id="btnXtLoad" class="btn-accent" type="button">Muat</button>
         </div>
       </div>
     </div>
@@ -586,6 +276,7 @@
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>
+  <script src="https://cdn.jsdelivr.net/npm/shaka-player@4/dist/shaka-player.compiled.js"></script>
   <script src="app.js"></script>
   <script src="extra.js"></script>
 </body>
