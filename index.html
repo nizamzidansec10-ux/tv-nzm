@@ -1,189 +1,160 @@
 <!DOCTYPE html>
 <html lang="id">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
-  <meta name="theme-color" content="#09090b" />
-  <meta name="mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>TV NZM</title>
-  <link id="appFavicon" rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2309090b'/%3E%3Crect x='4' y='4' width='56' height='56' rx='11' fill='none' stroke='%23d4af37' stroke-width='2.5'/%3E%3Cpolygon points='26,20 44,32 26,44' fill='%23d4af37'/%3E%3C/svg%3E" />
-  <link rel="preconnect" href="https://tv-proxy.nizamzidansec10.workers.dev" crossorigin />
-  <link rel="stylesheet" href="style.css" />
-  <script src="https://cdn.jsdelivr.net/npm/hls.js@1" defer></script>
-  <script src="https://cdn.jsdelivr.net/npm/shaka-player@4/dist/shaka-player.compiled.js" defer></script>
-  <script src="https://cdn.jsdelivr.net/npm/mpegts.js@1/dist/mpegts.js" defer></script>
-  <script src="app.js" defer></script>
-  <script src="extra.js" defer></script>
+  <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <main id="appWorkspace" class="workspace layout-side">
-    <section class="player-section">
-      <div id="playerContainer" class="player-container">
-        <video id="videoPlayer" playsinline autoplay preload="auto"></video>
-        <div id="statusText" class="status-toast">Siap memutar saluran</div>
-        <div id="overlay" class="overlay show">
-          <div class="ov-top"><span class="live">LIVE</span><span id="nowTitle">TV NZM</span></div>
-          <div class="ov-bottom">
-            <div id="stripList" class="strip"></div>
-            <div class="ctrls">
-              <button type="button" id="lockBtn" class="cbtn" title="Kunci layar">&#128275;</button>
-              <button type="button" id="muteBtn" class="cbtn" title="Suara">&#128266;</button>
-              <span class="sp"></span>
-              <button type="button" id="prevBtn" class="cbtn" title="Sebelumnya">&#9198;</button>
-              <button type="button" id="playBtn" class="cbtn big" title="Putar / Jeda">&#9208;</button>
-              <button type="button" id="nextBtn" class="cbtn" title="Berikutnya">&#9197;</button>
-              <span class="sp"></span>
-              <button type="button" id="aspectBtn" class="cbtn" title="Rasio layar">&#10530;</button>
-              <button type="button" id="settingsBtn" class="cbtn" title="Pengaturan">&#9881;</button>
-              <button type="button" id="fullscreenBtn" class="cbtn" title="Layar penuh">&#9974;</button>
-            </div>
-          </div>
-        </div>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-badge">▶</div>
+      <div>
+        <h1>TV NZM</h1>
+        <span id="deviceBadge" class="badge">Web</span>
       </div>
-    </section>
+    </div>
+    <div class="top-actions">
+      <button id="btnYt" class="btn btn-yt" type="button" title="Buka YouTube tanpa iklan">YT</button>
+      <button id="btnRefresh" class="btn" type="button" title="Muat ulang playlist">↻</button>
+      <button id="btnScan" class="btn" type="button">Scan</button>
+      <button id="btnPlaylists" class="btn" type="button">Playlist</button>
+      <button id="btnBackup" class="btn" type="button">Backup</button>
+      <button id="btnMode" class="btn btn-gold" type="button">ExoPlayer</button>
+    </div>
+  </header>
 
-    <aside class="sidebar-section">
-      <div class="apphead">
-        <div class="brand">
-          <img id="brandLogoImg" class="brand-logo" alt="Logo TV NZM" />
-          <span id="brandDotFallback" class="brand-dot"></span>
-          <h1>TV NZM</h1>
-        </div>
-        <div class="head-actions">
-          <button type="button" id="playerModeBtn" class="hbtn mode-pill" title="Ganti pemutar Web / Native ExoPlayer">WEB</button>
-          <button type="button" id="searchToggle" class="hbtn" title="Cari">&#128269;</button>
-          <button type="button" id="pipBtn" class="hbtn" title="Picture in Picture">&#10064;</button>
-          <button type="button" id="layoutModalBtn" class="hbtn" title="Logo &amp; Tema">&#127912;</button>
-        </div>
-      </div>
+  <section class="toolbar">
+    <div id="slotBar" class="slot-bar"></div>
+    <div class="filter-row">
+      <input id="searchInput" class="input" type="search" placeholder="Cari saluran..." autocomplete="off">
+      <select id="categorySelect" class="select" aria-label="Kategori">
+        <option value="">Semua Kategori</option>
+      </select>
+      <button id="btnFavOnly" class="chip" type="button">★ Favorit</button>
+      <button id="btnOnlineOnly" class="chip" type="button">● Aktif</button>
+    </div>
+    <div id="statusBar" class="status-bar">
+      <span id="statusText">Siap. Tambahkan playlist M3U untuk mulai.</span>
+      <button id="btnStopScan" class="btn-mini hidden" type="button">Stop Scan</button>
+    </div>
+  </section>
 
-      <div class="marquee-bar"><marquee id="marqueeText" scrollamount="5">Selamat menonton di TV NZM</marquee></div>
-
-      <div class="playlist-box">
-        <input type="text" id="playlistInput" placeholder="Tempel link .m3u / .m3u8 / .mpd / URL / #EXTM3U..." autocomplete="off" />
-        <input type="file" id="playlistFileInput" accept=".m3u,.m3u8,.txt,audio/x-mpegurl" hidden />
-        <button type="button" id="fileLoadBtn" class="btn btn-secondary" title="Pilih file .m3u">&#128193;</button>
-        <button type="button" id="xtreamOpenBtn" class="btn btn-secondary" title="Login Xtream Codes">XC</button>
-        <button type="button" id="refreshBtn" class="btn btn-secondary" title="Refresh link playlist"><span class="refresh-ico">&#8635;</span></button>
-        <button type="button" id="loadBtn" class="btn btn-primary">Muat</button>
-      </div>
-
-      <div class="filter-box">
-        <select id="groupFilter" aria-label="Kategori saluran">
-          <option value="ALL">Semua Grup (0)</option>
-          <option value="ONLINE">&#10004; Bisa diputar (0)</option>
-          <option value="FAVORITES">&#9733; Favorit (0)</option>
-        </select>
-        <button type="button" id="categorySheetBtn" class="btn btn-secondary cat-btn" title="Pilih Kategori">&#9776;</button>
-        <input type="search" id="searchInput" placeholder="Cari saluran..." autocomplete="off" />
-      </div>
-
-      <div id="channelList" class="channel-list">
-        <div class="empty-state">Belum ada saluran. Masukkan link .m3u / .m3u8 / .mpd, tekan XC untuk Xtream, atau ketuk &#128193;.</div>
-      </div>
-    </aside>
+  <main class="main">
+    <div id="channelGrid" class="channel-grid"></div>
+    <div id="loadMoreWrap" class="load-more-wrap hidden">
+      <button id="btnLoadMore" class="btn btn-gold" type="button">Muat Lebih Banyak</button>
+    </div>
+    <div id="emptyState" class="empty-state hidden">
+      <p>Belum ada saluran yang tampil.</p>
+      <button id="btnEmptyAdd" class="btn btn-gold" type="button">Tambah Playlist M3U</button>
+    </div>
   </main>
 
-  <div id="categoryModal" class="modal-backdrop hidden">
-    <div class="modal-card">
-      <div class="modal-header">
-        <div class="cat-modal-title"><h2>Pilih Kategori</h2><span id="categoryCountBadge" class="cat-badge">0 Kategori</span></div>
-        <button type="button" id="closeCategoryBtn" class="btn-icon">&#10005;</button>
-      </div>
-      <div id="categoryModalList" class="category-modal-list"></div>
-    </div>
-  </div>
-
-  <div id="xtreamModal" class="modal-backdrop hidden">
-    <div class="modal-card">
-      <div class="modal-header">
-        <h2>Login Xtream Codes</h2>
-        <button type="button" id="closeXtreamBtn" class="btn-icon">&#10005;</button>
-      </div>
-      <div class="modal-body">
-        <div class="setting-col">
-          <span>Server URL (contoh: http://123msn.xyz:80)</span>
-          <input type="text" id="xtreamServer" placeholder="http://nama-server:port" autocomplete="off" />
-        </div>
-        <div class="setting-col">
-          <span>Username</span>
-          <input type="text" id="xtreamUser" placeholder="Username" autocomplete="off" />
-        </div>
-        <div class="setting-col">
-          <span>Password</span>
-          <input type="text" id="xtreamPass" placeholder="Password" autocomplete="off" />
-        </div>
-        <small id="xtreamStatus" style="opacity:0.85;line-height:1.4;">Otomatis mencoba get.php (m3u8/ts) lalu cadangan player_api.php.</small>
-      </div>
-      <div class="modal-footer">
-        <button type="button" id="xtreamLoadBtn" class="btn btn-primary full-btn">Muat Akun Xtream</button>
+  <!-- WebView / Browser Player Fallback -->
+  <div id="playerContainer" class="player-overlay hidden" aria-hidden="true">
+    <div class="player-top">
+      <div id="playerTitle" class="player-title">Live TV</div>
+      <div class="player-actions">
+        <button id="btnWebPrev" class="btn" type="button">◀</button>
+        <button id="btnWebNext" class="btn" type="button">▶</button>
+        <button id="btnWebFs" class="btn" type="button">Layar Penuh</button>
+        <button id="btnSwitchNative" class="btn btn-gold hidden" type="button">ExoPlayer</button>
+        <button id="btnWebClose" class="btn" type="button">✕</button>
       </div>
     </div>
+    <video id="webVideo" controls playsinline autoplay></video>
+    <div id="webError" class="web-error hidden"></div>
   </div>
 
-  <div id="layoutModal" class="modal-backdrop hidden">
+  <!-- Modal Kelola Slot Playlist -->
+  <div id="modalPlaylists" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="titlePlaylists">
     <div class="modal-card">
-      <div class="modal-header">
-        <h2>Logo, Tema &amp; Pengaturan</h2>
-        <button type="button" id="closeLayoutBtn" class="btn-icon">&#10005;</button>
+      <div class="modal-head">
+        <h2 id="titlePlaylists">Slot Playlist M3U</h2>
+        <button class="btn" data-close="modalPlaylists" type="button">✕</button>
       </div>
       <div class="modal-body">
-        <div class="setting-col logo-setting-box">
-          <div class="logo-preview-row">
-            <img id="modalLogoPreview" class="modal-logo-preview" alt="Preview Logo" />
-            <div class="logo-preview-info"><strong>Logo Aplikasi TV NZM</strong><small>Pilih dari galeri atau tempel link gambar</small></div>
-          </div>
-          <input type="file" id="appLogoFile" accept="image/*" />
-          <div class="row">
-            <input type="text" id="appLogoUrl" placeholder="atau link logo https://..." />
-            <button type="button" id="appLogoApply" class="btn btn-primary">Pakai</button>
-          </div>
-          <button type="button" id="appLogoClear" class="btn btn-secondary">Gunakan logo bawaan TV NZM</button>
-        </div>
-
-        <div class="row preset-row">
-          <button type="button" id="goldThemePresetBtn" class="btn btn-gold">&#10024; Tema Hitam &amp; Emas</button>
-          <button type="button" id="resetThemeBtn" class="btn btn-secondary">Reset Tema</button>
-        </div>
-
-        <label class="setting-row"><span>Warna background</span><input type="color" id="bgColorPicker" value="#09090b" /></label>
-        <label class="setting-row"><span>Warna kartu &amp; panel</span><input type="color" id="cardColorPicker" value="#121216" /></label>
-        <label class="setting-row"><span>Warna aksen</span><input type="color" id="accentColorPicker" value="#d4af37" /></label>
-
-        <div class="setting-col">
-          <span>Gambar background (menimpa warna)</span>
-          <input type="file" id="bgImageFile" accept="image/*" />
-          <div class="row">
-            <input type="text" id="bgImageUrl" placeholder="atau link gambar https://..." />
-            <button type="button" id="bgImageApply" class="btn btn-primary">Pakai</button>
-          </div>
-          <button type="button" id="bgImageClear" class="btn btn-secondary">Hapus gambar, pakai warna saja</button>
-        </div>
-
-        <label class="setting-row">
-          <span>Posisi daftar saluran</span>
-          <select id="layoutModeSelect">
-            <option value="side">Di samping video</option>
-            <option value="bottom">Di bawah video</option>
-          </select>
+        <div id="slotList" class="slot-list"></div>
+        <hr class="sep">
+        <h3>Tambah / Perbarui Slot</h3>
+        <input id="slotEditId" type="hidden">
+        <label class="field">
+          <span>Nama Slot</span>
+          <input id="slotName" class="input" type="text" placeholder="Mis. TV Lokal / Sports">
         </label>
-
-        <div class="setting-col">
-          <span>Teks berjalan</span>
-          <input type="text" id="marqueeInput" placeholder="Tulis teks berjalan..." />
+        <label class="field">
+          <span>URL M3U / M3U8</span>
+          <input id="slotUrl" class="input" type="url" placeholder="https://contoh.com/playlist.m3u">
+        </label>
+        <label class="field">
+          <span>User-Agent (opsional)</span>
+          <input id="slotUa" class="input" type="text" placeholder="OTT Navigator/1.6.7.4">
+        </label>
+        <label class="field">
+          <span>Referer (opsional)</span>
+          <input id="slotRef" class="input" type="text" placeholder="https://...">
+        </label>
+        <label class="field">
+          <span>Atau tempel isi #EXTM3U langsung (opsional)</span>
+          <textarea id="slotRaw" class="textarea" rows="4" placeholder="#EXTM3U&#10;#EXTINF:-1,Nama Saluran&#10;https://..."></textarea>
+        </label>
+        <div class="modal-foot">
+          <button id="btnSlotReset" class="btn" type="button">Reset Form</button>
+          <button id="btnSlotSave" class="btn btn-gold" type="button">Simpan &amp; Muat</button>
         </div>
-
-        <div class="setting-col">
-          <span>User-Agent khusus (kosong = otomatis OTT/TiviMate/VLC)</span>
-          <input type="text" id="uaInput" placeholder="contoh: OTT Navigator/1.6.7.4" autocomplete="off" />
-        </div>
-
-        <button type="button" id="playerModeModalBtn" class="btn btn-secondary">Pemutar: WebView</button>
-        <button type="button" id="proxyToggleBtn" class="btn btn-secondary">Proxy CORS: ON</button>
       </div>
-      <div class="modal-footer"><button type="button" id="saveLayoutBtn" class="btn btn-primary full-btn">Selesai</button></div>
     </div>
   </div>
+
+  <!-- Modal Backup / Restore JSON -->
+  <div id="modalBackup" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="titleBackup">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 id="titleBackup">Backup &amp; Restore JSON</h2>
+        <button class="btn" data-close="modalBackup" type="button">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="backup-actions">
+          <button id="btnExportJson" class="btn btn-gold" type="button">Buat / Unduh JSON</button>
+          <button id="btnCopyJson" class="btn" type="button">Salin JSON</button>
+          <label class="btn file-btn">
+            Pilih File JSON
+            <input id="importFile" type="file" accept=".json,application/json">
+          </label>
+        </div>
+        <label class="field">
+          <span>Data Konfigurasi JSON</span>
+          <textarea id="backupTextarea" class="textarea" rows="8" placeholder="Tekan 'Buat / Unduh JSON' atau tempel isi backup JSON di sini..."></textarea>
+        </label>
+        <div class="modal-foot">
+          <button id="btnImportJson" class="btn btn-gold" type="button">Restore dari Teks JSON</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Info YouTube App Belum Terpasang -->
+  <div id="modalYt" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="titleYt">
+    <div class="modal-card modal-sm">
+      <div class="modal-head">
+        <h2 id="titleYt">Aplikasi YouTube Alternatif</h2>
+        <button class="btn" data-close="modalYt" type="button">✕</button>
+      </div>
+      <div class="modal-body">
+        <p id="ytMessage"></p>
+        <div class="modal-foot">
+          <button class="btn btn-gold" data-close="modalYt" type="button">Tutup</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>
+  <script src="app.js"></script>
+  <script src="extra.js"></script>
 </body>
 </html>
