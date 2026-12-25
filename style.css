@@ -32,6 +32,18 @@ html, body {
   display: none !important;
 }
 
+/* Ikon SVG Monokrom */
+.ico {
+  width: 15px;
+  height: 15px;
+  display: block;
+  flex-shrink: 0;
+}
+
+.ico-xs { width: 13px; height: 13px; }
+.ico-sm { width: 14px; height: 14px; }
+.ico-lg { width: 18px; height: 18px; }
+
 /* Header */
 .topbar {
   position: sticky;
@@ -42,7 +54,7 @@ html, body {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 12px 14px;
+  padding: 10px 14px;
   background: rgba(9, 9, 11, 0.96);
   border-bottom: 1px solid var(--border);
   backdrop-filter: blur(8px);
@@ -64,8 +76,6 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 16px;
-  font-weight: 700;
 }
 
 .brand h1 {
@@ -80,7 +90,7 @@ html, body {
   font-size: 10px;
   color: var(--muted);
   text-transform: uppercase;
-  letter-spacing: 0.5px;
+  letter-spacing: 0.6px;
 }
 
 .top-actions {
@@ -89,9 +99,13 @@ html, body {
   gap: 6px;
 }
 
-/* Buttons & Inputs */
-.btn, .chip, .btn-mini {
+/* Tombol & Input */
+.btn, .chip, .btn-mini, .tab-btn {
   appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   border: 1px solid var(--border);
   background: var(--panel);
   color: var(--text);
@@ -99,13 +113,21 @@ html, body {
   padding: 8px 11px;
   font-size: 12px;
   font-weight: 600;
+  line-height: 1;
   cursor: pointer;
-  transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
+  transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.icon-btn {
+  padding: 8px;
+  min-width: 34px;
+  min-height: 34px;
 }
 
 .btn-mini {
-  padding: 4px 8px;
+  padding: 5px 9px;
   font-size: 11px;
+  gap: 4px;
 }
 
 .btn-gold {
@@ -126,24 +148,26 @@ html, body {
   color: #fca5a5;
 }
 
-.chip.active {
+.chip.active, .tab-btn.active {
   background: var(--gold-soft);
   border-color: var(--gold);
   color: var(--gold-bright);
 }
 
-.btn:hover, .chip:hover {
+.btn:hover, .chip:hover, .tab-btn:hover {
   border-color: var(--gold);
 }
 
-/* Focus kuat untuk navigasi Remote D-Pad TV Box */
+/* Fokus kuat untuk Remote D-Pad TV Box */
 button:focus,
 button:focus-visible,
 input:focus,
 select:focus,
 textarea:focus,
-.card:focus,
-.card:focus-visible {
+.card-main:focus,
+.card-main:focus-visible,
+.fav-btn:focus,
+.fav-btn:focus-visible {
   outline: 2px solid var(--gold-bright);
   outline-offset: 2px;
 }
@@ -156,6 +180,51 @@ textarea:focus,
   border-radius: 8px;
   padding: 9px 11px;
   font-size: 13px;
+}
+
+.input-wrap {
+  position: relative;
+  width: 100%;
+}
+
+.input-wrap .input {
+  padding-right: 36px;
+}
+
+.input-has-lead .input {
+  padding-left: 34px;
+}
+
+.lead-ico {
+  position: absolute;
+  left: 11px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.clear-btn {
+  appearance: none;
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.clear-btn:hover, .clear-btn:focus-visible {
+  background: rgba(212, 175, 55, 0.25);
+  color: var(--gold-bright);
 }
 
 .textarea {
@@ -181,7 +250,7 @@ textarea:focus,
 
 .slot-pill {
   white-space: nowrap;
-  padding: 7px 12px;
+  padding: 7px 13px;
   border-radius: 999px;
   border: 1px solid rgba(255, 255, 255, 0.14);
   background: var(--surface);
@@ -199,12 +268,19 @@ textarea:focus,
 
 .filter-row {
   display: grid;
-  grid-template-columns: 1fr auto auto auto;
+  grid-template-columns: 1fr auto auto;
   gap: 8px;
+  align-items: center;
 }
 
 .filter-row .select {
-  min-width: 130px;
+  min-width: 145px;
+}
+
+.chip-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: nowrap;
 }
 
 .status-bar {
@@ -214,25 +290,26 @@ textarea:focus,
   gap: 10px;
   font-size: 12px;
   color: var(--muted);
-  padding: 2px 2px;
+  padding: 2px;
 }
 
-/* Main Grid */
+/* Grid Saluran Seragam */
 .main {
   padding: 8px 14px 28px;
 }
 
 .channel-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(152px, 1fr));
   gap: 10px;
+  align-items: stretch;
 }
 
 .card {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  height: 100%;
   background: var(--surface);
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: var(--radius);
@@ -242,31 +319,35 @@ textarea:focus,
 
 .card.playing {
   border-color: var(--gold);
-  background: rgba(212, 175, 55, 0.08);
+  background: rgba(212, 175, 55, 0.09);
 }
 
 .card-main {
   appearance: none;
   background: transparent;
   border: 0;
+  border-radius: 7px;
   color: inherit;
-  text-align: left;
   cursor: pointer;
   display: flex;
   flex-direction: column;
+  flex: 1;
   gap: 8px;
   width: 100%;
+  text-align: center;
 }
 
 .logo-box {
   position: relative;
   height: 76px;
+  width: 100%;
   border-radius: 8px;
   background: #0c0c0f;
   border: 1px solid rgba(255, 255, 255, 0.06);
   display: flex;
   align-items: center;
   justify-content: center;
+  padding: 6px;
   overflow: hidden;
 }
 
@@ -279,31 +360,47 @@ textarea:focus,
 .logo-fallback {
   width: 100%;
   height: 100%;
+  border-radius: 6px;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 22px;
+  font-size: 21px;
   font-weight: 800;
   letter-spacing: 1px;
   color: var(--gold);
   background: radial-gradient(circle at center, rgba(212, 175, 55, 0.16), #0c0c0f);
 }
 
+.card-name-wrap {
+  min-height: 2.55em;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+}
+
 .card-name {
   font-size: 13px;
   font-weight: 600;
   line-height: 1.25;
+  text-align: center;
+  width: 100%;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+  word-break: break-word;
 }
 
 .card-meta {
+  margin-top: auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
+  width: 100%;
+  padding-top: 4px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
   font-size: 11px;
   color: var(--muted);
 }
@@ -312,6 +409,7 @@ textarea:focus,
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  text-align: left;
 }
 
 .dot {
@@ -329,19 +427,23 @@ textarea:focus,
   position: absolute;
   top: 6px;
   right: 6px;
+  z-index: 2;
   width: 28px;
   height: 28px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(9, 9, 11, 0.8);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(9, 9, 11, 0.85);
   color: var(--muted);
-  font-size: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   cursor: pointer;
 }
 
 .fav-btn.active {
   color: var(--gold-bright);
   border-color: var(--gold);
+  background: rgba(24, 24, 28, 0.92);
 }
 
 .load-more-wrap,
@@ -377,7 +479,7 @@ textarea:focus,
   justify-content: space-between;
   gap: 8px;
   padding: 10px 12px;
-  background: linear-gradient(to bottom, rgba(9, 9, 11, 0.95), rgba(9, 9, 11, 0.5));
+  background: linear-gradient(to bottom, rgba(9, 9, 11, 0.95), rgba(9, 9, 11, 0.55));
 }
 
 .player-title {
@@ -421,7 +523,7 @@ textarea:focus,
   position: fixed;
   inset: 0;
   z-index: 200;
-  background: rgba(0, 0, 0, 0.72);
+  background: rgba(0, 0, 0, 0.74);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -468,6 +570,24 @@ textarea:focus,
 .modal-body h3 {
   font-size: 13px;
   color: var(--gold-bright);
+}
+
+.modal-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.tab-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.field-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
 }
 
 .modal-foot {
@@ -542,8 +662,6 @@ textarea:focus,
 .file-btn {
   position: relative;
   overflow: hidden;
-  display: inline-flex;
-  align-items: center;
 }
 
 .file-btn input[type="file"] {
@@ -570,15 +688,19 @@ textarea:focus,
   text-align: center;
 }
 
-@media (max-width: 640px) {
+@media (max-width: 720px) {
   .filter-row {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: 1fr;
   }
-  .filter-row .input {
-    grid-column: 1 / -1;
+  .chip-row {
+    overflow-x: auto;
+    padding-bottom: 2px;
   }
   .channel-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .field-grid {
+    grid-template-columns: 1fr;
   }
 }
 
@@ -587,12 +709,15 @@ body.is-tv {
   font-size: 15px;
 }
 body.is-tv .channel-grid {
-  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(192px, 1fr));
   gap: 14px;
+}
+body.is-tv .logo-box {
+  height: 88px;
 }
 body.is-tv .btn,
 body.is-tv .chip,
 body.is-tv .slot-pill {
-  padding: 10px 15px;
+  padding: 10px 14px;
   font-size: 13px;
 }
